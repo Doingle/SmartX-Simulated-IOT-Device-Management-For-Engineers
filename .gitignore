@@ -480,3 +480,12 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# SQLite database files
+*.db
+*.db-shm
+*.db-wal
+
+# Dynamic runtime upload files
+SmartX.Api/uploads/*
+!SmartX.Api/uploads/.gitkeep
