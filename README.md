@@ -97,6 +97,7 @@ The platform consists of a backend ASP.NET Core API (`SmartX.Api`) and a WinForm
 5. Ensure `SmartX.Api` is listed **above** `SmartX.Interface` so the backend API initialises before the client GUI opens.
 6. Click **Apply** and **OK**.
 7. Press `F5` (Start Debugging) or `Ctrl` + `F5` (Start Without Debugging) to launch both applications together.
+8. **On first launch, the project may take 10 - 20 seconds to successfully seed the required data, in which case, it will display the API as unreachable, wait the 10 - 20 seconds and the application will successfully communicate with the API once telemetry data is fully seeded.**
 
 ---
 
