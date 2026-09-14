@@ -26,7 +26,7 @@
 
 ## Video Demonstration
 
-The video demonstration for this project can be found at the following link: [Video Demonstration]([https://youtube.com](https://youtu.be/x6RDbEus4CI))
+The video demonstration for this project can be found at the following link: [Video Demonstration]([https://youtube.com](https://youtu.be/x6RDbEus4CI])
 
 ---
 
