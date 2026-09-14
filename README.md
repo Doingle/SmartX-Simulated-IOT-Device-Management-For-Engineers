@@ -65,7 +65,7 @@ Before setting up the project, ensure your development environment meets the fol
 To download and restore all required NuGet packages:
 
 1. Open Visual Studio 2026.
-2. Open the solution file ST10434135_PROG7312_POE.slnx. It Should appear at the bottom of the solution explorer, double click it first!
+2. Open the solution file ST10434135_PROG7312_POE.slnx. It Should appear at the bottom of the solution explorer, double click it first! (This is required later for running the project)
 3. In **Solution Explorer**, right click the solution file (ST10434135_PROG7312_POE) and select **Restore NuGet Packages**.
 
 ---
