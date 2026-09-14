@@ -1,0 +1,183 @@
+namespace SmartX.Api.Seeding;
+
+using SmartX.Api.Contracts;
+using SmartX.Core.Enums;
+
+/// <summary>
+/// helper class generating planned sensor telemetry dip/rise batches (as a narrative to show dashboard reveal ft) for ticks 0 to 89
+/// </summary>
+public static class SeedNarrative
+{
+    #region Fields
+
+    // the below sensor id's are used to generate the telemetry batches
+    public static readonly Guid SensorAmbientTemp3 = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    public static readonly Guid SensorAmbientTemp1 = Guid.Parse("00000000-0000-0000-0000-000000000002");
+    public static readonly Guid SensorHumidity = Guid.Parse("00000000-0000-0000-0000-000000000003");
+    public static readonly Guid SensorFootTraffic = Guid.Parse("00000000-0000-0000-0000-000000000004");
+    public static readonly Guid SensorMotorPower = Guid.Parse("00000000-0000-0000-0000-000000000005");
+    public static readonly Guid SensorStationPower = Guid.Parse("00000000-0000-0000-0000-000000000006");
+    public static readonly Guid SensorGateValve = Guid.Parse("00000000-0000-0000-0000-000000000007");
+    public static readonly Guid SensorSortingArm = Guid.Parse("00000000-0000-0000-0000-000000000008");
+    public static readonly Guid SensorPackingSpeed = Guid.Parse("00000000-0000-0000-0000-000000000009");
+    public static readonly Guid SensorFulfillmentTime = Guid.Parse("00000000-0000-0000-0000-00000000000A");
+    public static readonly Guid SensorFulfillmentSuccess = Guid.Parse("00000000-0000-0000-0000-00000000000B");
+
+    #endregion
+
+    #region Methods
+
+    //------------------------------
+    // this method generates telemetry batches for all sensors for a given tick index
+    // returns a list of TelemetryBatchDto objects for each reporting sensor
+    public static List<TelemetryBatchDto> GenerateTickBatches(int tick, DateTime timestampUtc)
+    {
+
+        List<TelemetryBatchDto> list = new List<TelemetryBatchDto>();
+        Random rng = new Random(tick * 7919);
+
+        // this seed trajectory defines ambient temperature for pack station 3
+        double temp3;
+        if (tick < 30)
+        {
+            temp3 = 20.5 + (rng.NextDouble() * 1.0);
+        }
+        else if (tick < 45)
+        {
+            double progress = (tick - 30) / 14.0;
+            temp3 = 21.0 + (progress * 8.5) + (rng.NextDouble() * 0.4 - 0.2);
+        }
+        else if (tick < 60)
+        {
+            temp3 = 28.0 + (rng.NextDouble() * 2.0);
+        }
+        else if (tick < 67)
+        {
+            temp3 = 27.5 + (rng.NextDouble() * 1.5);
+        }
+        else
+        {
+            double progress = (tick - 67) / 22.0;
+            temp3 = 28.0 - (progress * 6.8) + (rng.NextDouble() * 0.4 - 0.2);
+        }
+
+        list.Add(CreateBatch(SensorAmbientTemp3, TelemetryValueKind.Float, temp3, timestampUtc));
+
+        // this seed entry defines ambient temperature for pack station 1 which stays nominal between 20.5 and 21.5
+        double temp1 = 20.5 + (rng.NextDouble() * 1.0);
+        list.Add(CreateBatch(SensorAmbientTemp1, TelemetryValueKind.Float, temp1, timestampUtc));
+
+        // this seed entry defines relative humidity on the packing floor which stays nominal between 44 and 48
+        double humidity = 44.0 + (rng.NextDouble() * 4.0);
+        list.Add(CreateBatch(SensorHumidity, TelemetryValueKind.Float, humidity, timestampUtc));
+
+        // this seed entry defines foot traffic count on the packing floor which stays nominal between 12 and 25
+        double footTraffic = rng.Next(12, 26);
+        list.Add(CreateBatch(SensorFootTraffic, TelemetryValueKind.Int, footTraffic, timestampUtc));
+
+        // this seed trajectory defines conveyor motor power draw for segment B
+        double motorPower;
+        if (tick >= 60 && tick <= 61)
+        {
+            motorPower = 1450 + rng.Next(-20, 20);
+        }
+        else if (tick >= 62 && tick <= 66)
+        {
+            motorPower = 0;
+        }
+        else
+        {
+            motorPower = 820 + rng.Next(0, 61);
+        }
+        list.Add(CreateBatch(SensorMotorPower, TelemetryValueKind.Int, motorPower, timestampUtc));
+
+        // this seed entry defines station power draw for pack station 3 which stays nominal between 300 and 350
+        double stationPower = 300 + rng.Next(0, 51);
+        list.Add(CreateBatch(SensorStationPower, TelemetryValueKind.Int, stationPower, timestampUtc));
+
+        // this seed trajectory defines gate valve actuator state which disconnects between ticks 63 and 66
+        if (!(tick >= 63 && tick <= 66))
+        {
+            double gateValve = (tick >= 60 && tick <= 62) ? 0.0 : ((tick % 2 == 0) ? 1.0 : 0.0);
+            list.Add(CreateBatch(SensorGateValve, TelemetryValueKind.Bool, gateValve, timestampUtc));
+        }
+
+        // this seed entry defines sorting arm trigger state
+        double sortingArm = (rng.NextDouble() > 0.5) ? 1.0 : 0.0;
+        list.Add(CreateBatch(SensorSortingArm, TelemetryValueKind.Bool, sortingArm, timestampUtc));
+
+        // this seed trajectory defines through packing speed for pack station 3
+        double packingSpeed;
+        if (tick < 45)
+        {
+            packingSpeed = 118 + rng.Next(0, 7);
+        }
+        else if (tick < 60)
+        {
+            double progress = (tick - 45) / 14.0;
+            packingSpeed = 120 - (progress * 52) + rng.Next(-2, 3);
+        }
+        else if (tick < 67)
+        {
+            packingSpeed = 65 + rng.Next(-3, 4);
+        }
+        else
+        {
+            double progress = (tick - 67) / 22.0;
+            packingSpeed = 68 + (progress * 51) + rng.Next(-2, 3);
+        }
+        list.Add(CreateBatch(SensorPackingSpeed, TelemetryValueKind.Int, packingSpeed, timestampUtc));
+
+        // this seed trajectory defines order fulfillment time for dispatch lane 1
+        double fulfillmentTime;
+        if (tick < 45)
+        {
+            fulfillmentTime = 41.0 + (rng.NextDouble() * 6.0);
+        }
+        else if (tick < 60)
+        {
+            double progress = (tick - 45) / 14.0;
+            fulfillmentTime = 44.0 + (progress * 27.0) + (rng.NextDouble() * 2.0);
+        }
+        else
+        {
+            fulfillmentTime = 43.0 + (rng.NextDouble() * 5.0);
+        }
+        list.Add(CreateBatch(SensorFulfillmentTime, TelemetryValueKind.Float, fulfillmentTime, timestampUtc));
+
+        // this seed trajectory defines order fulfillment success rate for dispatch lane 1
+        double successVal;
+        if (tick < 45 || tick >= 67)
+        {
+            successVal = (rng.NextDouble() > 0.033) ? 1.0 : 0.0;
+        }
+        else
+        {
+            successVal = (rng.NextDouble() > 0.25) ? 1.0 : 0.0;
+        }
+        list.Add(CreateBatch(SensorFulfillmentSuccess, TelemetryValueKind.Bool, successVal, timestampUtc));
+
+        return list;
+
+    }
+
+    //------------------------------
+    // this method constructs a single TelemetryBatchDto wrapper for one reading value
+    // returnsa new TelemetryBatchDto
+    private static TelemetryBatchDto CreateBatch(Guid sensorId, TelemetryValueKind kind, double val, DateTime timestampUtc)
+    {
+
+        return new TelemetryBatchDto
+        {
+            SensorId = sensorId,
+            ValueKind = kind,
+            Batches = new double[][] { new double[] { val } },
+            StartedUtc = timestampUtc,
+            IntervalSeconds = 60
+        };
+
+    }
+
+    #endregion
+}
+//------------------------------EOF------------------------------\\
