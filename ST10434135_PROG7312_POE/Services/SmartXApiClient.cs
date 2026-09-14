@@ -1,0 +1,327 @@
+namespace SmartX.Interface.Services;
+
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using SmartX.Interface.Configuration;
+using SmartX.Interface.Contracts;
+
+/// <summary>
+/// strongly typed client handling all HTTP communication with the Smart-X API
+/// </summary>
+public class SmartXApiClient
+{
+    #region Fields
+
+    private static readonly HttpClient Client = new HttpClient
+    {
+        BaseAddress = new Uri(ApiSettings.BaseUrl),
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+
+    #endregion
+
+    #region Constructors
+
+    // initialises a new SmartXApiClient instance
+    public SmartXApiClient()
+    {
+    }
+
+    #endregion
+
+    #region Methods
+
+    //------------------------------
+    // this method fetches all location nodes from the API
+    // returns a list of LocationDto objects
+    public async Task<List<LocationDto>> GetLocationsAsync(CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync("/api/locations", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            List<LocationDto>? result = await response.Content.ReadFromJsonAsync<List<LocationDto>>(cancellationToken: reqCt);
+            return result ?? new List<LocationDto>();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method posts a new location node to the API
+    // returns the created LocationDto
+    public async Task<LocationDto> CreateLocationAsync(LocationCreateDto dto, CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.PostAsJsonAsync("/api/locations", dto, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            LocationDto? result = await response.Content.ReadFromJsonAsync<LocationDto>(cancellationToken: reqCt);
+            return result ?? throw new SmartXApiException("failed to deserialize location response");
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method fetches all registered sensors from the API
+    // returns a list of SensorDto objects
+    public async Task<List<SensorDto>> GetSensorsAsync(CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync("/api/sensors", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            List<SensorDto>? result = await response.Content.ReadFromJsonAsync<List<SensorDto>>(cancellationToken: reqCt);
+            return result ?? new List<SensorDto>();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method fetches a single sensor by ID from the API
+    // returns the SensorDto details
+    public async Task<SensorDto> GetSensorByIdAsync(Guid id, CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync($"/api/sensors/{id}", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            SensorDto? result = await response.Content.ReadFromJsonAsync<SensorDto>(cancellationToken: reqCt);
+            return result ?? throw new SmartXApiException("sensor details missing");
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method registers a new sensor profile via the API
+    // returns the created SensorDto
+    public async Task<SensorDto> RegisterSensorAsync(SensorRegistrationDto dto, CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.PostAsJsonAsync("/api/sensors", dto, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            SensorDto? result = await response.Content.ReadFromJsonAsync<SensorDto>(cancellationToken: reqCt);
+            return result ?? throw new SmartXApiException("failed to deserialize sensor registration response");
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method fetches historical telemetry readings for a sensor
+    // returns a list of TelemetryReadingDto objects
+    public async Task<List<TelemetryReadingDto>> GetTelemetryHistoryAsync(Guid sensorId, int take = 200, CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync($"/api/telemetry/{sensorId}/history?take={take}", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            List<TelemetryReadingDto>? result = await response.Content.ReadFromJsonAsync<List<TelemetryReadingDto>>(cancellationToken: reqCt);
+            return result ?? new List<TelemetryReadingDto>();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method uploads a file attachment for a sensor via multipart form data with mapped content type
+    // returns the created AttachmentDto
+    public async Task<AttachmentDto> UploadAttachmentAsync(Guid sensorId, string filePath, CancellationToken ct = default)
+    {
+
+        if (!File.Exists(filePath))
+        {
+            throw new FileNotFoundException("attachment file not found", filePath);
+        }
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            using MultipartFormDataContent content = new MultipartFormDataContent();
+            using FileStream stream = File.OpenRead(filePath);
+            using StreamContent fileContent = new StreamContent(stream);
+
+            string mimeType = ResolveMimeType(filePath);
+            fileContent.Headers.ContentType = new MediaTypeHeaderValue(mimeType);
+            content.Add(fileContent, "file", Path.GetFileName(filePath));
+
+            HttpResponseMessage response = await Client.PostAsync($"/api/sensors/{sensorId}/attachments", content, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            AttachmentDto? result = await response.Content.ReadFromJsonAsync<AttachmentDto>(cancellationToken: reqCt);
+            return result ?? throw new SmartXApiException("failed to deserialize attachment upload response");
+        }, ApiSettings.FileUploadTimeoutSeconds, true, ct);
+
+    }
+
+    //------------------------------
+    // this method retrieves all file attachments for a given sensor
+    // returns a list of AttachmentDto objects
+    public async Task<List<AttachmentDto>> GetAttachmentsAsync(Guid sensorId, CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync($"/api/sensors/{sensorId}/attachments", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            List<AttachmentDto>? result = await response.Content.ReadFromJsonAsync<List<AttachmentDto>>(cancellationToken: reqCt);
+            return result ?? new List<AttachmentDto>();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method downloads a file attachment payload from the API and streams it to a destination file
+    public async Task DownloadAttachmentAsync(Guid sensorId, int attachmentId, string destinationFilePath, CancellationToken ct = default)
+    {
+
+        await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync($"/api/sensors/{sensorId}/attachments/{attachmentId}/content", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+
+            using (FileStream fs = new FileStream(destinationFilePath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                await response.Content.CopyToAsync(fs, reqCt);
+            }
+        }, ApiSettings.FileUploadTimeoutSeconds, true, ct);
+
+    }
+
+    //------------------------------
+    // this helper method executes an HTTP action with a per-request cancellation timeout
+    // returns the operation result task
+    private static async Task<T> ExecuteWithTimeoutAsync<T>(Func<CancellationToken, Task<T>> action, int timeoutSeconds, bool isUpload, CancellationToken callerCt)
+    {
+
+        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(callerCt);
+        cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+
+        try
+        {
+            return await action(cts.Token);
+        }
+        catch (OperationCanceledException) when (!callerCt.IsCancellationRequested)
+        {
+            if (isUpload)
+            {
+                throw new SmartXApiException("the upload timed out, check the api is running and try a smaller file");
+            }
+
+            throw new SmartXApiException("the request timed out, check the api is running");
+        }
+
+    }
+
+    //------------------------------
+    // this helper method executes a void HTTP action with a per-request cancellation timeout
+    //  returns a task representing the operation
+    private static async Task ExecuteWithTimeoutAsync(Func<CancellationToken, Task> action, int timeoutSeconds, bool isUpload, CancellationToken callerCt)
+    {
+
+        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(callerCt);
+        cts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+
+        try
+        {
+            await action(cts.Token);
+        }
+        catch (OperationCanceledException) when (!callerCt.IsCancellationRequested)
+        {
+            if (isUpload)
+            {
+                throw new SmartXApiException("the upload timed out, check the api is running and try a smaller file");
+            }
+
+            throw new SmartXApiException("the request timed out, check the api is running");
+        }
+
+    }
+
+    //------------------------------
+    // this method checks HTTP response status and extracts error details if non success
+    private static async Task EnsureSuccessResponseAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string errorMessage = $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}";
+        string? mediaType = response.Content.Headers.ContentType?.MediaType;
+
+        if (mediaType != null && (mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) || mediaType.Equals("application/problem+json", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                string content = await response.Content.ReadAsStringAsync(ct);
+                using JsonDocument doc = JsonDocument.Parse(content);
+                if (doc.RootElement.TryGetProperty("detail", out JsonElement detailElem))
+                {
+                    errorMessage = detailElem.GetString() ?? errorMessage;
+                }
+                else if (doc.RootElement.TryGetProperty("error", out JsonElement errorElem))
+                {
+                    errorMessage = errorElem.GetString() ?? errorMessage;
+                }
+            }
+            // this catch block retains fallback error message if json body parsing fails
+            catch
+            {
+                
+            }
+        }
+
+        throw new SmartXApiException(errorMessage, (int)response.StatusCode);
+
+    }
+
+    #endregion
+
+    #region Helpers
+
+    //------------------------------
+    // this helper method maps a file extension to a MIME content type string
+    // returns the MIME content type string
+    private static string ResolveMimeType(string filePath)
+    {
+
+        string ext = Path.GetExtension(filePath).ToLowerInvariant();
+        switch (ext)
+        {
+            case ".txt":
+            case ".log":
+            case ".cfg":
+            case ".ini":
+                return "text/plain";
+
+            case ".json":
+                return "application/json";
+
+            case ".yaml":
+            case ".yml":
+                return "application/yaml";
+
+            case ".png":
+                return "image/png";
+
+            case ".jpg":
+            case ".jpeg":
+                return "image/jpeg";
+
+            case ".pdf":
+                return "application/pdf";
+
+            default:
+                return "application/octet-stream";
+        }
+
+    }
+
+    #endregion
+}
+//------------------------------EOF------------------------------\\
