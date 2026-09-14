@@ -118,6 +118,75 @@ The platform consists of a backend ASP.NET Core API (`SmartX.Api`) and a WinForm
 
 ## References
 
+C# visual studio charts in .NET ScottPlot part 3. (2023). [Video] Directed by EETechStuff. YouTube. Available at: https://www.youtube.com/watch?v=hOvz3FCHGFY [Accessed 13 Sept. 2026].
 
+Used for: Class: TelemetryDashboardView.cs Methods: UpdateSinglePlotAsync, ConfigurePlotStyle Lines: 157 - 200, 205 - 240
+
+---
+
+CoderPM2011, swharden (2026). GitHub - ScottPlot/ScottPlot: Interactive plotting library for .NET. [online] GitHub. Available at: https://github.com/ScottPlot/ScottPlot [Accessed 13 Sept. 2026].
+
+Used for: ScattPlot integration, mainly aforementioned methods and classes. 
+
+---
+
+Jeow Li Huan (2025). Background tasks with hosted services in ASP.NET core. [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/host/hosted-services?view=aspnetcore-10.0&tabs=visual-studio [Accessed 12 Sept. 2026].
+
+Used for: Async and long running background worker processes which periodically execute background telemetry tick loops, independant of HTTP threads.
+Classes: TelemetrySeederService : IHostedService, IDisposable Methods: StartAsync, ExecuteTickAsync Lines: 37 - 46, 52 - 72
+
+---
+
+Maze, C. (2021). Cancellation tokens with IAsyncEnumerable. [online] Code Maze. Available at: https://code-maze.com/csharp-cancellation-tokens-with-iasyncenumerable/ [Accessed 12 Sept. 2026].MicrosoftTeam (2026a). 
+
+Used for: single shared http client instance, configured with global timeout. individual calls governed by per request CancellationTokenSource with 15 second timeouts for quick rests and 120 for larger file up/downloads
+Classes: SmartXApiClient Methods: ExecuteWithTimeoutAsync<T>, UploadAttachmentAsync Lines: 146 - 167, 208 - 231
+
+---
+
+CryptoStream class (system.Security.Cryptography). [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.cryptostream?view=net-10.0 [Accessed 12 Sept. 2026].
+
+Used for: disk chunked symmetric encryption using AES256, whole files not buffered into memory
+Classes: AttachmentEndpoint.cs Lines: 83 - 98, 145 - 164
+
+---
+
+MicrosoftTeam (2026b). Encrypting data. [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/standard/security/encrypting-data [Accessed 12 Sept. 2026].
+
+Used for: Same as above source: disk chunked symmetric encryption using AES256, whole files not buffered into memory
+Classes: AttachmentEndpoint.cs Lines: 83 - 98, 145 - 164
+
+---
+
+MicrosoftTeam (2026c). IEnumerable interface (system.Collections.Generic). [online] Microsoft.com. Available at: https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.ienumerable-1?view=net-10.0 [Accessed 9 Sept. 2026].
+
+Used for: circular array implementation, data structure which overwrites oldest entries when full. Provides continuous memory use without reallocating arrays, drives the sliding window calculations for anomaly detections and progressive hover reveal anomaly reasons. 
+Classes: RingBuffer.cs Methods: Add(T item), GetEnumerator() Lines: 70 - 81, 97 - 107
+
+---
+
+OpenAI (2025). ChatGPT. [online] ChatGPT. Available at: https://chatgpt.com/ [Accessed 11 Sept. 2026].
+
+Used for: SmartX.Api, ISumulationClock.cs, SimulationClock.cs Lines 23 – 35, SeedNarrative.cs Lines 38 – 150, TelemetrySeederService.cs Lines 52 – 72, SensorEndpoint.cs
+Used for: 
+
+---
+
+STOP using old data seeding methods - .NET 9 changes everything. (2025). [Video] Directed by DotNetMastery. YouTube. Available at: https://www.youtube.com/watch?v=pDq7XN-pPYM [Accessed 12 Sept. 2026].
+
+Used for: scoping telemetry trajectories across the historical ticks of seeded data
+Classes: SeedNarrative.cs, SimulationClock.cs Methods: SeedNarrative.GenerateTickBatches, SimulationClock.Advance Lines: 23 - 35, 38 - 150
+
+---
+
+## Declaration of AI Usage
+
+Writing this project, I have utilized ChatGPT 5.0 LLM to assist with structuring and information gathering, as well as to provide me with instant feedback on my project to identify if I have missed nay vital information. Any work which is not my own has been, to the best of my abilities, correctly referenced and credited where it is due. Any AI outputs have been reworked to be made my own to the best of my abilities.
+
+Background hosting, ticker intervals and scottplat WinForms integration guidence
+https://chatgpt.com/share/6aa82b57-a3a4-83ea-a91f-e925ba60c236
+
+Simulated time and seed scenarios
+https://chatgpt.com/share/6aa824fd-2a0c-83ea-b151-3452c6d04206
 
 ---
