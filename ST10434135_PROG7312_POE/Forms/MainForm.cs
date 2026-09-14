@@ -30,7 +30,7 @@ public class MainForm : Form
         this.ApiClient = new SmartXApiClient();
 
         this.AutoScaleMode = AutoScaleMode.Dpi;
-        this.Text = "Smart-X IoT Telemetry Platform";
+        this.Text = "SmartX IoT Telemetry Platform";
         this.MinimumSize = new Size(1280, 800);
         this.Size = new Size(1366, 868);
         this.StartPosition = FormStartPosition.CenterScreen;
@@ -62,15 +62,6 @@ public class MainForm : Form
             Padding = new Padding(Theme.SpacingSm)
         };
 
-        Label labelNavHeader = new Label
-        {
-            Text = "SYSTEM PILLARS",
-            Font = Theme.Caption,
-            ForeColor = Theme.TextMuted,
-            Dock = DockStyle.Top,
-            Height = 30
-        };
-        this.PanelNav.Controls.Add(labelNavHeader);
 
         this.PanelPillarList = new FlowLayoutPanel
         {
