@@ -18,12 +18,6 @@
 
 ---
 
-## A note on Commit History
-
-* The project was worked on over Tuesday September 8th to Monday September 14th, however, commits were only categorized and added today on September 14th, I'm writing this to express that the project was worked on in a timeously manner rather than rushed. The project was also developed and pushed to a personal repository first before classroom 50 and mirror pushed, to avoid losing the project once Emeris deletes the repository as this has happened to me in the past. 
-  
----
-
 ## Video Demonstration
 
 The video demonstration for this project can be found at the following link: https://youtu.be/x6RDbEus4CI
