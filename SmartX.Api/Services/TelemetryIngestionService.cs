@@ -1,11 +1,14 @@
 namespace SmartX.Api.Services;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SmartX.Api.Contracts;
 using SmartX.Api.Data;
 using SmartX.Api.Data.Entities;
 using SmartX.Core.Analysis;
 using SmartX.Core.Collections;
+using SmartX.Core.Devices;
+using SmartX.Core.Enums;
 using SmartX.Core.Telemetry;
 
 /// <summary>
@@ -16,6 +19,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
     #region Fields
 
     private readonly SmartXDbContext DbContext;
+    private readonly DeviceRegistry Registry;
     private readonly ILogger<TelemetryIngestionService> Logger;
     private readonly AnomalyThresholdOptions ThresholdOptions;
 
@@ -26,11 +30,14 @@ public class TelemetryIngestionService : ITelemetryIngestionService
     // initialises a new instance of TelemetryIngestionService
     public TelemetryIngestionService(
         SmartXDbContext dbContext,
-        ILogger<TelemetryIngestionService> logger)
+        DeviceRegistry registry,
+        ILogger<TelemetryIngestionService> logger,
+        IOptions<AnomalyThresholdOptions> thresholdOptions)
     {
         this.DbContext = dbContext;
+        this.Registry = registry;
         this.Logger = logger;
-        this.ThresholdOptions = new AnomalyThresholdOptions();
+        this.ThresholdOptions = thresholdOptions.Value;
     }
 
     #endregion
@@ -39,18 +46,34 @@ public class TelemetryIngestionService : ITelemetryIngestionService
 
     //------------------------------
     // this method ingests a telemetry batch payload and persists processed records
-    // returns the count of telemetry records
-    public async Task<int> IngestAsync(TelemetryBatchDto batch, CancellationToken ct = default)
+    // returns the ingestion outcome with the persisted records
+    public async Task<IngestResult> IngestAsync(TelemetryBatchDto batch, CancellationToken ct = default)
     {
 
-        SensorEntity? sensor = await this.DbContext.Sensors
-            .FirstOrDefaultAsync(s => s.Id == batch.SensorId, ct);
+        IngestResult result = new IngestResult();
 
-        // if the sensor isn't found, log a warning
-        if (sensor == null)
+        // this if statement resolves the device by MAC address first and falls back to the sensor id index
+        string macAddress;
+        if (!string.IsNullOrWhiteSpace(batch.MacAddress))
         {
-            this.Logger.LogWarning("telemetry input rejected for sensor that has the unknown id: {SensorId}", batch.SensorId);
-            return 0;
+            macAddress = DeviceRegistry.NormaliseMac(batch.MacAddress);
+        }
+        else if (!this.Registry.TryResolveMac(batch.SensorId, out macAddress))
+        {
+            macAddress = string.Empty;
+        }
+
+        // this read copies what ingestion needs from the registry so no database lookup is required
+        bool found = this.Registry.TryRead(
+            macAddress,
+            d => (d.SensorId, d.DisplayName, d.Category, d.ValueKind, d.Unit, d.LocationNodeId, d.LastSeenUtc, d.RecentValues.ToArray()),
+            out (Guid SensorId, string DisplayName, SensorCategory Category, TelemetryValueKind ValueKind, string Unit, int LocationNodeId, DateTime? LastSeenUtc, double[] History) device);
+
+        // if the device isn't registered, log a warning
+        if (!found)
+        {
+            this.Logger.LogWarning("telemetry input rejected for unknown device {MacAddress} {SensorId}", macAddress, batch.SensorId);
+            return result;
         }
 
         // this guid groups all the records inside the batch
@@ -87,31 +110,20 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         // this if statement checks if there are any values to persist, and returns 0 if there are none
         if (allValuesToPersist.Count == 0)
         {
-            return 0;
+            return result;
         }
-
-        // this list retrieves the last 20 telemetry records for the sensor from the db
-        List<double> dbHistory = await this.DbContext.TelemetryRecords
-            .Where(r => r.SensorId == batch.SensorId)
-            .OrderByDescending(r => r.TimestampUtc)
-            .Take(20)
-            .Select(r => r.Value)
-            .ToListAsync(ct);
-
-        // reverse the list for chronological order view
-        dbHistory.Reverse();
 
         //this ring buffer is used to hold the last 20 telemetry records for the anomaly detection feat
         RingBuffer<double> historyBuffer = new RingBuffer<double>(20);
-        for (int i = 0; i < dbHistory.Count; i++)
+        // this loop seeds the anomaly window from the registry instead of querying the database
+        for (int i = 0; i < device.History.Length; i++)
         {
-            historyBuffer.Add(dbHistory[i]);
+            historyBuffer.Add(device.History[i]);
         }
 
-        // this list holds telem records to be saved 
         List<TelemetryRecordEntity> recordsToSave = new List<TelemetryRecordEntity>();
-        DateTime maxTimestamp = sensor.LastSeenUtc ?? DateTime.MinValue;
-        DateTime? previousTimestamp = sensor.LastSeenUtc;
+        DateTime maxTimestamp = device.LastSeenUtc ?? DateTime.MinValue;
+        DateTime? previousTimestamp = device.LastSeenUtc;
 
         // this loop iterates through values to create telemetry records for each value
         for (int i = 0; i < allValuesToPersist.Count; i++)
@@ -126,23 +138,24 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             }
 
             ITelemetryPacket packet = TelemetryPacketFactory.Create(
-                batch.SensorId,
+                device.SensorId,
                 recordTime,
-                batch.ValueKind,
+                device.ValueKind,
                 rawVal);
 
-            var anomalyResult = AnomalyDetector.Evaluate(
-                sensor.Category,
-                sensor.ValueKind,
+            (bool IsAnomaly, string? Reason) anomalyResult = AnomalyDetector.Evaluate(
+                device.Category,
+                device.ValueKind,
                 rawVal,
                 historyBuffer,
                 this.ThresholdOptions,
                 currentTimestamp: recordTime,
-                previousTimestamp: previousTimestamp);
+                previousTimestamp: previousTimestamp,
+                unit: device.Unit);
 
             TelemetryRecordEntity entity = new TelemetryRecordEntity
             {
-                SensorId = batch.SensorId,
+                SensorId = device.SensorId,
                 TimestampUtc = packet.TimestampUtc,
                 Value = rawVal,
                 ValueKind = packet.Kind,
@@ -158,11 +171,49 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         }
 
         this.DbContext.TelemetryRecords.AddRange(recordsToSave);
-        sensor.LastSeenUtc = maxTimestamp;
         await this.DbContext.SaveChangesAsync(ct);
 
-        // returns the count of records saved when process gets completed
-        return recordsToSave.Count;
+        // this update writes the last seen time straight to the sensor row without loading it first
+        await this.DbContext.Sensors
+            .Where(s => s.Id == device.SensorId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.LastSeenUtc, (DateTime?)maxTimestamp), ct);
+
+        int consecutiveNormal = 0;
+        // this update moves the new readings into the live registry state
+        this.Registry.TryUpdate(macAddress, d =>
+        {
+            for (int i = 0; i < recordsToSave.Count; i++)
+            {
+                TelemetryRecordEntity record = recordsToSave[i];
+                d.RecentValues.Add(record.Value);
+                d.RecentAnomalyFlags.Add(record.IsAnomaly);
+                d.ConsecutiveNormalReadings = record.IsAnomaly ? 0 : d.ConsecutiveNormalReadings + 1;
+            }
+
+            TelemetryRecordEntity last = recordsToSave[recordsToSave.Count - 1];
+            d.LastValue = last.Value;
+            d.LastIsAnomaly = last.IsAnomaly;
+            d.LastAnomalyReason = last.AnomalyReason;
+            d.LastSeenUtc = maxTimestamp;
+            consecutiveNormal = d.ConsecutiveNormalReadings;
+        });
+
+        TelemetryRecordEntity lastRecord = recordsToSave[recordsToSave.Count - 1];
+        result.Count = recordsToSave.Count;
+        result.SensorId = device.SensorId;
+        result.MacAddress = macAddress;
+        result.DisplayName = device.DisplayName;
+        result.Unit = device.Unit;
+        result.Category = device.Category;
+        result.LastTimestampUtc = lastRecord.TimestampUtc;
+        result.LastValue = lastRecord.Value;
+        result.LastIsAnomaly = lastRecord.IsAnomaly;
+        result.LastAnomalyReason = lastRecord.AnomalyReason;
+        result.ConsecutiveNormalReadings = consecutiveNormal;
+        result.Records = recordsToSave;
+
+        // returns the outcome when process gets completed
+        return result;
 
     }
 

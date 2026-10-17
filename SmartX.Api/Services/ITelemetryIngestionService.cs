@@ -9,7 +9,7 @@ public interface ITelemetryIngestionService
 {
     //------------------------------
     // this method ingests a telemetry batch payload and persists processed records
-    // returns the count of persisted telemetry records
-    Task<int> IngestAsync(TelemetryBatchDto batch, CancellationToken ct = default);
+    // returns the outcome of the ingestion including the persisted records
+    Task<IngestResult> IngestAsync(TelemetryBatchDto batch, CancellationToken ct = default);
 }
 //------------------------------EOF------------------------------\\
