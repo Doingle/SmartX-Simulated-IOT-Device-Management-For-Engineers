@@ -8,7 +8,11 @@ using SmartX.Api.Data.Entities;
 using SmartX.Api.Endpoints;
 using SmartX.Api.Seeding;
 using SmartX.Api.Services;
+using SmartX.Api.Streaming;
+using SmartX.Core.Analysis;
+using SmartX.Core.Devices;
 using SmartX.Core.Enums;
+using SmartX.Core.Streaming;
 
 public class Program
 {
@@ -20,23 +24,33 @@ public class Program
 
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-        //localhost:5219
-        builder.WebHost.UseUrls("http://localhost:5219");
+        // the listen url defaults to localhost:5219 and can be overridden for docker or smoke runs
+        string listenUrl = builder.Configuration["SmartX:ListenUrl"] ?? "http://localhost:5219";
+        builder.WebHost.UseUrls(listenUrl);
 
         builder.Services.Configure<AttachmentOptions>(builder.Configuration.GetSection("Attachments"));
         AttachmentOptions attachmentOpts = builder.Configuration.GetSection("Attachments").Get<AttachmentOptions>() ?? new AttachmentOptions();
         ValidateEncryptionKey(attachmentOpts.EncryptionKey);
 
+        string connectionString = builder.Configuration.GetConnectionString("SmartX") ?? "Data Source=smartx.db";
         builder.Services.AddDbContext<SmartXDbContext>(options =>
         {
-            options.UseSqlite("Data Source=smartx.db");
+            options.UseSqlite(connectionString);
         });
 
         // registed services
         builder.Services.AddSingleton<ISimulationClock, SimulationClock>();
         builder.Services.AddScoped<ILocationTreeService, LocationTreeService>();
         builder.Services.AddScoped<ITelemetryIngestionService, TelemetryIngestionService>();
-        builder.Services.AddHostedService<TelemetrySeederService>();
+        builder.Services.Configure<IngestionOptions>(builder.Configuration.GetSection("Ingestion"));
+        builder.Services.Configure<AnomalyThresholdOptions>(builder.Configuration.GetSection("AnomalyThresholds"));
+        builder.Services.AddSingleton<DeviceRegistry>();
+        builder.Services.AddSingleton<AlertStateTracker>();
+        builder.Services.AddSingleton<IngestionQueue<QueuedPacket>>();
+        builder.Services.AddSingleton<StreamStatistics>();
+        builder.Services.AddSingleton<LiveFeed>();
+        builder.Services.AddHostedService<IngestionWorker>();
+        builder.Services.AddHostedService<DisconnectMonitorService>();
 
         WebApplication app = builder.Build();
 
@@ -46,6 +60,7 @@ public class Program
         app.MapSensorEndpoints();
         app.MapTelemetryEndpoints();
         app.MapAttachmentEndpoints();
+        app.MapStreamEndpoints();
 
         app.Run();
 
@@ -61,7 +76,6 @@ public class Program
             throw new InvalidOperationException("attachment encryption key is missing from configuration");
         }
 
-        
         byte[] keyBytes;
         // decode the base64 string to bytes
         //try catch to ensure robust error handling
@@ -90,14 +104,15 @@ public class Program
         using IServiceScope scope = app.Services.CreateScope();
         SmartXDbContext dbContext = scope.ServiceProvider.GetRequiredService<SmartXDbContext>();
         ITelemetryIngestionService ingestionService = scope.ServiceProvider.GetRequiredService<ITelemetryIngestionService>();
+        ILocationTreeService treeService = scope.ServiceProvider.GetRequiredService<ILocationTreeService>();
         ISimulationClock clock = scope.ServiceProvider.GetRequiredService<ISimulationClock>();
+        DeviceRegistry registry = scope.ServiceProvider.GetRequiredService<DeviceRegistry>();
 
         dbContext.Database.EnsureCreated();
         SchemaReconciler.ReconcileAsync(dbContext).GetAwaiter().GetResult();
 
-        // this check ensures that the seeding and backfill only occurs once, on the first run of the application
+        // this check ensures that the location tree is only seeded once, on the first run of the application
         bool hasLocations = dbContext.LocationNodes.Any();
-        // if there are no locations, then seed locations, sensors + backfill telemetry history
         if (!hasLocations)
         {
             List<LocationNodeEntity> locations = new List<LocationNodeEntity>
@@ -115,25 +130,38 @@ public class Program
             };
             dbContext.LocationNodes.AddRange(locations);
             dbContext.SaveChanges();
+        }
 
-            // seed sensors
-            List<SensorEntity> sensors = new List<SensorEntity>
+        // this adds any catalogue sensor that is missing so older databases gain the part 2 actuators
+        HashSet<Guid> existingSensorIds = new HashSet<Guid>(dbContext.Sensors.Select(s => s.Id));
+        HashSet<string> existingMacs = new HashSet<string>(dbContext.Sensors.Select(s => s.MacAddress), StringComparer.OrdinalIgnoreCase);
+        List<SensorEntity> catalogue = SeedNarrative.BuildSensorCatalogue();
+        for (int i = 0; i < catalogue.Count; i++)
+        {
+            SensorEntity entry = catalogue[i];
+            if (!existingSensorIds.Contains(entry.Id))
             {
-                new SensorEntity { Id = SeedNarrative.SensorAmbientTemp3, MacAddress = "AA:BB:CC:00:00:01", DisplayName = "Ambient Temp - Pack Station 3", Category = SensorCategory.Environmental, ValueKind = TelemetryValueKind.Float, Unit = "degrees C", LocationNodeId = 5 },
-                new SensorEntity { Id = SeedNarrative.SensorAmbientTemp1, MacAddress = "AA:BB:CC:00:00:02", DisplayName = "Ambient Temp - Pack Station 1", Category = SensorCategory.Environmental, ValueKind = TelemetryValueKind.Float, Unit = "degrees C", LocationNodeId = 3 },
-                new SensorEntity { Id = SeedNarrative.SensorHumidity, MacAddress = "AA:BB:CC:00:00:03", DisplayName = "Humidity - Packing Floor", Category = SensorCategory.Environmental, ValueKind = TelemetryValueKind.Float, Unit = "percent", LocationNodeId = 2 },
-                new SensorEntity { Id = SeedNarrative.SensorFootTraffic, MacAddress = "AA:BB:CC:00:00:04", DisplayName = "Foot Traffic - Packing Floor", Category = SensorCategory.Environmental, ValueKind = TelemetryValueKind.Int, Unit = "count", LocationNodeId = 2 },
-                new SensorEntity { Id = SeedNarrative.SensorMotorPower, MacAddress = "AA:BB:CC:00:00:05", DisplayName = "Conveyor Motor Power - Segment B", Category = SensorCategory.PowerConsumption, ValueKind = TelemetryValueKind.Int, Unit = "Watts", LocationNodeId = 8 },
-                new SensorEntity { Id = SeedNarrative.SensorStationPower, MacAddress = "AA:BB:CC:00:00:06", DisplayName = "Station Power - Pack Station 3", Category = SensorCategory.PowerConsumption, ValueKind = TelemetryValueKind.Int, Unit = "Watts", LocationNodeId = 5 },
-                new SensorEntity { Id = SeedNarrative.SensorGateValve, MacAddress = "AA:BB:CC:00:00:07", DisplayName = "Gate Valve - Segment B", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "open/closed", LocationNodeId = 8 },
-                new SensorEntity { Id = SeedNarrative.SensorSortingArm, MacAddress = "AA:BB:CC:00:00:08", DisplayName = "Sorting Arm - Segment A", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "triggered/idle", LocationNodeId = 7 },
-                new SensorEntity { Id = SeedNarrative.SensorPackingSpeed, MacAddress = "AA:BB:CC:00:00:09", DisplayName = "Packing Speed - Pack Station 3", Category = SensorCategory.PerformanceMetric, ValueKind = TelemetryValueKind.Int, Unit = "items/hour", LocationNodeId = 5 },
-                new SensorEntity { Id = SeedNarrative.SensorFulfillmentTime, MacAddress = "AA:BB:CC:00:00:0A", DisplayName = "Fulfillment Time - Dispatch Lane 1", Category = SensorCategory.PerformanceMetric, ValueKind = TelemetryValueKind.Float, Unit = "seconds", LocationNodeId = 10 },
-                new SensorEntity { Id = SeedNarrative.SensorFulfillmentSuccess, MacAddress = "AA:BB:CC:00:00:0B", DisplayName = "Fulfillment Success - Dispatch Lane 1", Category = SensorCategory.PerformanceMetric, ValueKind = TelemetryValueKind.Bool, Unit = "pass/fail", LocationNodeId = 10 }
-            };
-            dbContext.Sensors.AddRange(sensors);
-            dbContext.SaveChanges();
+                // this if statement skips adding a seeded sensor if its MAC address is already registered to avoid a unique constraint violation
+                if (existingMacs.Contains(entry.MacAddress))
+                {
+                    Console.WriteLine($"skipping seeded sensor {entry.DisplayName} because MAC {entry.MacAddress} already exists");
+                    continue;
+                }
 
+                dbContext.Sensors.Add(entry);
+                existingSensorIds.Add(entry.Id);
+                existingMacs.Add(entry.MacAddress);
+            }
+        }
+        dbContext.SaveChanges();
+
+        // the registry must be filled before any telemetry is ingested
+        StartupStateLoader.LoadRegistryAsync(dbContext, treeService, registry).GetAwaiter().GetResult();
+
+        // this check ensures that the backfill only occurs when no telemetry history exists yet
+        bool hasTelemetry = dbContext.TelemetryRecords.Any();
+        if (!hasTelemetry)
+        {
             DateTime startTime = DateTime.UtcNow.AddMinutes(-90);
             DateTime lastBackfillTime = startTime;
 
@@ -151,7 +179,7 @@ public class Program
 
             clock.Advance(lastBackfillTime);
         }
-        // if locations exist, seeding and backfill has occured, skip and advance clock
+        // if telemetry exists, backfill has occured, skip and advance clock
         else
         {
             DateTime latest = dbContext.TelemetryRecords.Max(r => (DateTime?)r.TimestampUtc) ?? DateTime.UtcNow;

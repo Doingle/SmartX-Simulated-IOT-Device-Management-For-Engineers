@@ -15,6 +15,8 @@ public class AnomalyThresholdOptions
     public int MaxPowerDeltaWatts { get; set; } = 400;
     public double ThroughputMinPercentage { get; set; } = 0.85;
     public int ExpectedIntervalSeconds { get; set; } = 60;
+    public float MinHumidityPercent { get; set; } = 35.0f;
+    public float MaxHumidityPercent { get; set; } = 60.0f;
 
     #endregion
 
@@ -37,6 +39,7 @@ public static class AnomalyDetector
 
     //------------------------------
     // this method evaluates a single telemetry reading in the context of recent historical values and timestamp gaps
+    // unit separates temperature sensors from humidity sensors so each gets its own rule
     // returns an anomaly flag and reason message
     public static (bool IsAnomaly, string? Reason) Evaluate(
         SensorCategory category,
@@ -45,14 +48,15 @@ public static class AnomalyDetector
         RingBuffer<double>? history,
         AnomalyThresholdOptions options,
         DateTime? currentTimestamp = null,
-        DateTime? previousTimestamp = null)
+        DateTime? previousTimestamp = null,
+        string? unit = null)
     {
 
         bool isAnomaly = false;
         string? primaryReason = null;
 
         // this if statement checks environmental anomolies from ambient temp readings, setting the anam flag reason for progressive reveal hover reading by user
-        if (kind == TelemetryValueKind.Float && category == SensorCategory.Environmental)
+        if (kind == TelemetryValueKind.Float && category == SensorCategory.Environmental && IsTemperatureUnit(unit))
         {
             EnvironmentalReading currentReading = new EnvironmentalReading((float)currentValue);
             EnvironmentalReading maxReading = new EnvironmentalReading(options.MaxAmbientTemperature);
@@ -60,6 +64,21 @@ public static class AnomalyDetector
             {
                 isAnomaly = true;
                 primaryReason = "ambient temperature above safe packing threshold";
+            }
+        }
+
+        // this if statement checks humidity readings against the safe storage band, too damp or too dry both damage stock
+        if (!isAnomaly && kind == TelemetryValueKind.Float && category == SensorCategory.Environmental && IsHumidityUnit(unit))
+        {
+            if (currentValue > options.MaxHumidityPercent)
+            {
+                isAnomaly = true;
+                primaryReason = "humidity above safe storage range";
+            }
+            else if (currentValue < options.MinHumidityPercent)
+            {
+                isAnomaly = true;
+                primaryReason = "humidity below safe storage range";
             }
         }
 
@@ -152,6 +171,46 @@ public static class AnomalyDetector
         }
 
         return (false, null);
+
+    }
+
+    #endregion
+
+    #region Helpers
+
+    //------------------------------
+    // this helper method decides whether a sensor unit describes a temperature
+    // returns true for celsius style units and for callers that pass no unit
+    public static bool IsTemperatureUnit(string? unit)
+    {
+
+        // this if statement keeps the part 1 behaviour for callers that do not pass a unit
+        if (unit == null)
+        {
+            return true;
+        }
+
+        return unit.Contains("deg", StringComparison.OrdinalIgnoreCase)
+            || unit.Contains("celsius", StringComparison.OrdinalIgnoreCase)
+            || unit.Contains("°C", StringComparison.Ordinal);
+
+    }
+
+    //------------------------------
+    // this helper method decides whether a sensor unit describes relative humidity
+    // returns true for percent style units and false when no unit is passed
+    public static bool IsHumidityUnit(string? unit)
+    {
+
+        // this if statement keeps callers without a unit on the part 1 temperature path only
+        if (unit == null)
+        {
+            return false;
+        }
+
+        return unit.Contains("percent", StringComparison.OrdinalIgnoreCase)
+            || unit.Contains("%", StringComparison.Ordinal)
+            || unit.Contains("RH", StringComparison.Ordinal);
 
     }
 

@@ -1,10 +1,18 @@
 namespace SmartX.Api.Endpoints;
 
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using SmartX.Api.Configuration;
 using SmartX.Api.Contracts;
 using SmartX.Api.Data;
 using SmartX.Api.Data.Entities;
 using SmartX.Api.Services;
+using SmartX.Api.Streaming;
+using SmartX.Core.Analysis;
+using SmartX.Core.Devices;
+using SmartX.Core.Enums;
+using SmartX.Core.Streaming;
 
 /// <summary>
 /// provides extension methods for mapping telemetry HTTP endpoints
@@ -22,15 +30,75 @@ public static class TelemetryEndpoints
     public static IEndpointRouteBuilder MapTelemetryEndpoints(this IEndpointRouteBuilder app)
     {
 
-        app.MapPost("/api/telemetry", async (TelemetryBatchDto batch, ITelemetryIngestionService ingestionService, CancellationToken ct) =>
+        // POST /api/telemetry
+        app.MapPost("/api/telemetry", (TelemetryBatchDto batch, DeviceRegistry registry, IngestionQueue<QueuedPacket> queue,
+            StreamStatistics statistics, IOptions<IngestionOptions> options, IOptions<AnomalyThresholdOptions> thresholds) =>
         {
-            if (batch == null || batch.SensorId == Guid.Empty)
+            // this if statement rejects payloads without any readings
+            if (batch == null || batch.Batches == null || batch.Batches.Length == 0)
             {
                 return Results.BadRequest(new { error = "invalid telemetry batch payload" });
             }
 
-            int count = await ingestionService.IngestAsync(batch, ct);
-            return Results.Accepted(uri: null, value: new { countIngested = count });
+            // this if statement resolves the device by MAC address first and falls back to the sensor id index
+            string macAddress = string.Empty;
+            if (!string.IsNullOrWhiteSpace(batch.MacAddress))
+            {
+                macAddress = DeviceRegistry.NormaliseMac(batch.MacAddress);
+            }
+            else if (batch.SensorId == Guid.Empty || !registry.TryResolveMac(batch.SensorId, out macAddress))
+            {
+                return Results.BadRequest(new { error = "a MAC address or registered sensor id is required" });
+            }
+
+            // this lookup is the constant time dictionary hit on the MAC address
+            bool found = registry.TryRead(
+                macAddress,
+                d => (d.SensorId, d.Category, d.ValueKind, d.Unit, d.LastValue),
+                out (Guid SensorId, SensorCategory Category, TelemetryValueKind ValueKind, string Unit, double? LastValue) device);
+
+            if (!found)
+            {
+                return Results.NotFound(new { error = "unknown device" });
+            }
+
+            if (batch.ValueKind != device.ValueKind)
+            {
+                return Results.BadRequest(new { error = "value kind does not match the registered device" });
+            }
+
+            batch.SensorId = device.SensorId;
+            batch.MacAddress = macAddress;
+
+            int severity = PacketTriage.Classify(device.Category, device.Unit, device.LastValue, batch.Batches, batch.Priority, options.Value, thresholds.Value);
+            QueuedPacket packet = new QueuedPacket
+            {
+                Batch = batch,
+                MacAddress = macAddress,
+                Severity = severity,
+                EnqueuedTimestamp = Stopwatch.GetTimestamp()
+            };
+
+            // this if statement sends critical packets to the priority lane so they skip the standard backlog
+            PacketPriority lane = severity > 0 ? PacketPriority.Critical : PacketPriority.Standard;
+            if (lane == PacketPriority.Critical)
+            {
+                queue.EnqueueCritical(packet, severity);
+            }
+            else
+            {
+                queue.EnqueueStandard(packet);
+            }
+
+            statistics.RecordEnqueued(lane);
+
+            return Results.Accepted(uri: null, value: new TelemetryAcceptedDto
+            {
+                Lane = lane.ToString(),
+                Severity = severity,
+                StandardQueueDepth = queue.StandardCount,
+                CriticalQueueDepth = queue.CriticalCount
+            });
         });
 
         app.MapGet("/api/telemetry/{sensorId:guid}/history", async (Guid sensorId, int? take, SmartXDbContext dbContext, CancellationToken ct) =>
@@ -73,3 +141,4 @@ public static class TelemetryEndpoints
 
     #endregion
 }
+//------------------------------EOF------------------------------\\

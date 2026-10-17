@@ -97,7 +97,7 @@ public static class SensorEndpoints
         });
 
         // POST /api/sensors
-        group.MapPost("/", async (SensorRegistrationDto dto, SmartXDbContext dbContext, ILocationTreeService treeService, CancellationToken ct) =>
+        group.MapPost("/", async (SensorRegistrationDto dto, SmartXDbContext dbContext, ILocationTreeService treeService, DeviceRegistry registry, CancellationToken ct) =>
         {
             // this if statement validates the MAC address matches the format and if not returns a bad req
             if (string.IsNullOrWhiteSpace(dto.MacAddress) || !MacRegex.IsMatch(dto.MacAddress))
@@ -142,6 +142,20 @@ public static class SensorEndpoints
             await dbContext.SaveChangesAsync(ct);
 
             string path = LocationValidator.BuildPath(domainNode);
+
+            // this registers the new sensor in the live registry so its packets are accepted straight away
+            registry.Register(new DeviceState
+            {
+                SensorId = entity.Id,
+                MacAddress = entity.MacAddress,
+                DisplayName = entity.DisplayName,
+                Category = entity.Category,
+                ValueKind = entity.ValueKind,
+                Unit = entity.Unit,
+                LocationNodeId = entity.LocationNodeId,
+                LocationPath = path
+            });
+
             SensorDto responseDto = new SensorDto
             {
                 Id = entity.Id,

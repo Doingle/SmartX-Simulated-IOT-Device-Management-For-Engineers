@@ -12,6 +12,8 @@ public class TelemetryBatchDto
     public double[][] Batches { get; set; } = Array.Empty<double[]>();
     public DateTime StartedUtc { get; set; }
     public int IntervalSeconds { get; set; }
+    public string? MacAddress { get; set; }
+    public PacketPriority Priority { get; set; } = PacketPriority.Standard;
 }
 
 /// <summary>

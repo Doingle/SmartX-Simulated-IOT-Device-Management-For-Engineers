@@ -1,6 +1,7 @@
 namespace SmartX.Api.Seeding;
 
 using SmartX.Api.Contracts;
+using SmartX.Api.Data.Entities;
 using SmartX.Core.Enums;
 
 /// <summary>
@@ -22,6 +23,8 @@ public static class SeedNarrative
     public static readonly Guid SensorPackingSpeed = Guid.Parse("00000000-0000-0000-0000-000000000009");
     public static readonly Guid SensorFulfillmentTime = Guid.Parse("00000000-0000-0000-0000-00000000000A");
     public static readonly Guid SensorFulfillmentSuccess = Guid.Parse("00000000-0000-0000-0000-00000000000B");
+    public static readonly Guid SensorCoolingFan3 = Guid.Parse("00000000-0000-0000-0000-00000000000C");
+    public static readonly Guid SensorConveyorRelay = Guid.Parse("00000000-0000-0000-0000-00000000000D");
 
     #endregion
 
@@ -157,7 +160,38 @@ public static class SeedNarrative
         }
         list.Add(CreateBatch(SensorFulfillmentSuccess, TelemetryValueKind.Bool, successVal, timestampUtc));
 
+        // this seed entry keeps the pack station 3 cooling fan off because operators switch it on
+        list.Add(CreateBatch(SensorCoolingFan3, TelemetryValueKind.Bool, 0.0, timestampUtc));
+
+        // this seed entry keeps the segment B conveyor relay closed so the motor stays powered
+        list.Add(CreateBatch(SensorConveyorRelay, TelemetryValueKind.Bool, 1.0, timestampUtc));
+
         return list;
+
+    }
+
+    //------------------------------
+    // this method builds the seeded sensor catalogue for warehouse east
+    // returns a new list of sensor entities
+    public static List<SensorEntity> BuildSensorCatalogue()
+    {
+
+        return new List<SensorEntity>
+        {
+            new SensorEntity { Id = SensorAmbientTemp3, MacAddress = "AA:BB:CC:00:00:01", DisplayName = "Ambient Temp - Pack Station 3", Category = SensorCategory.Environmental, ValueKind = TelemetryValueKind.Float, Unit = "degrees C", LocationNodeId = 5 },
+            new SensorEntity { Id = SensorAmbientTemp1, MacAddress = "AA:BB:CC:00:00:02", DisplayName = "Ambient Temp - Pack Station 1", Category = SensorCategory.Environmental, ValueKind = TelemetryValueKind.Float, Unit = "degrees C", LocationNodeId = 3 },
+            new SensorEntity { Id = SensorHumidity, MacAddress = "AA:BB:CC:00:00:03", DisplayName = "Humidity - Packing Floor", Category = SensorCategory.Environmental, ValueKind = TelemetryValueKind.Float, Unit = "percent", LocationNodeId = 2 },
+            new SensorEntity { Id = SensorFootTraffic, MacAddress = "AA:BB:CC:00:00:04", DisplayName = "Foot Traffic - Packing Floor", Category = SensorCategory.Environmental, ValueKind = TelemetryValueKind.Int, Unit = "count", LocationNodeId = 2 },
+            new SensorEntity { Id = SensorMotorPower, MacAddress = "AA:BB:CC:00:00:05", DisplayName = "Conveyor Motor Power - Segment B", Category = SensorCategory.PowerConsumption, ValueKind = TelemetryValueKind.Int, Unit = "Watts", LocationNodeId = 8 },
+            new SensorEntity { Id = SensorStationPower, MacAddress = "AA:BB:CC:00:00:06", DisplayName = "Station Power - Pack Station 3", Category = SensorCategory.PowerConsumption, ValueKind = TelemetryValueKind.Int, Unit = "Watts", LocationNodeId = 5 },
+            new SensorEntity { Id = SensorGateValve, MacAddress = "AA:BB:CC:00:00:07", DisplayName = "Gate Valve - Segment B", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "open/closed", LocationNodeId = 8 },
+            new SensorEntity { Id = SensorSortingArm, MacAddress = "AA:BB:CC:00:00:08", DisplayName = "Sorting Arm - Segment A", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "triggered/idle", LocationNodeId = 7 },
+            new SensorEntity { Id = SensorPackingSpeed, MacAddress = "AA:BB:CC:00:00:09", DisplayName = "Packing Speed - Pack Station 3", Category = SensorCategory.PerformanceMetric, ValueKind = TelemetryValueKind.Int, Unit = "items/hour", LocationNodeId = 5 },
+            new SensorEntity { Id = SensorFulfillmentTime, MacAddress = "AA:BB:CC:00:00:0A", DisplayName = "Fulfillment Time - Dispatch Lane 1", Category = SensorCategory.PerformanceMetric, ValueKind = TelemetryValueKind.Float, Unit = "seconds", LocationNodeId = 10 },
+            new SensorEntity { Id = SensorFulfillmentSuccess, MacAddress = "AA:BB:CC:00:00:0B", DisplayName = "Fulfillment Success - Dispatch Lane 1", Category = SensorCategory.PerformanceMetric, ValueKind = TelemetryValueKind.Bool, Unit = "pass/fail", LocationNodeId = 10 },
+            new SensorEntity { Id = SensorCoolingFan3, MacAddress = "AA:BB:CC:00:00:0C", DisplayName = "Cooling Fan - Pack Station 3", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "on/off", LocationNodeId = 5 },
+            new SensorEntity { Id = SensorConveyorRelay, MacAddress = "AA:BB:CC:00:00:0D", DisplayName = "Conveyor Relay - Segment B", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "on/off", LocationNodeId = 8 }
+        };
 
     }
 
