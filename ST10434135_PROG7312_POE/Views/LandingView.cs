@@ -6,7 +6,7 @@ using SmartX.Interface.Theme;
 /// <summary>
 /// container user control hosting pillar 1 sub views dashboard registration and attachments
 /// </summary>
-public class LandingView : UserControl
+public class LandingView : UserControl, IActivatableView
 {
     #region Fields
 
@@ -20,6 +20,8 @@ public class LandingView : UserControl
     private TelemetryDashboardView? ViewDashboard;
     private SensorRegistrationView? ViewRegistration;
     private AttachmentView? ViewAttachments;
+    private bool IsActive;
+    private string CurrentSubView = string.Empty;
 
     #endregion
 
@@ -75,10 +77,17 @@ public class LandingView : UserControl
     public void ShowSubView(string viewKey)
     {
 
+        // this if statement pauses the dashboard timer when the operator moves to another sub view
+        if (this.CurrentSubView == "dashboard" && viewKey.ToLowerInvariant() != "dashboard" && this.ViewDashboard != null)
+        {
+            this.ViewDashboard.OnDeactivated();
+        }
+
         this.PanelSubContent.Controls.Clear();
         this.ResetSubButtonStyles();
 
-        switch (viewKey.ToLowerInvariant())
+        string normalizedKey = viewKey.ToLowerInvariant();
+        switch (normalizedKey)
         {
             case "registration":
                 if (this.ViewRegistration == null)
@@ -106,8 +115,38 @@ public class LandingView : UserControl
                 }
                 this.PanelSubContent.Controls.Add(this.ViewDashboard);
                 HighlightButton(this.ButtonDashboard);
+                if (this.IsActive)
+                {
+                    this.ViewDashboard.OnActivated();
+                }
+                normalizedKey = "dashboard";
                 break;
         }
+
+        this.CurrentSubView = normalizedKey;
+
+    }
+
+    //------------------------------
+    // this method activates the view and resumes the dashboard when it is the visible sub view
+    public void OnActivated()
+    {
+
+        this.IsActive = true;
+        if (this.CurrentSubView == "dashboard")
+        {
+            this.ViewDashboard?.OnActivated();
+        }
+
+    }
+
+    //------------------------------
+    // this method deactivates the view and pauses the dashboard
+    public void OnDeactivated()
+    {
+
+        this.IsActive = false;
+        this.ViewDashboard?.OnDeactivated();
 
     }
 

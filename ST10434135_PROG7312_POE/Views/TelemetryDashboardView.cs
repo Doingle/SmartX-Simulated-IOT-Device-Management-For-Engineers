@@ -12,7 +12,7 @@ using Label = System.Windows.Forms.Label;
 /// <summary>
 /// user control displaying real time ScottPlot charts with 2s polling timer anomaly indicators and hover hit testing
 /// </summary>
-public class TelemetryDashboardView : UserControl
+public class TelemetryDashboardView : UserControl, IActivatableView
 {
     #region Fields
 
@@ -21,6 +21,8 @@ public class TelemetryDashboardView : UserControl
     private readonly System.Windows.Forms.Timer PollingTimer;
     private readonly Panel OfflinePanel;
     private readonly Label LabelOfflineText;
+    private bool IsActive;
+    private bool IsPolling;
 
     private readonly FormsPlot PlotTemp;
     private readonly FormsPlot PlotPower;
@@ -104,8 +106,12 @@ public class TelemetryDashboardView : UserControl
 
         this.Load += async (s, e) =>
         {
-            await this.PollTelemetryDataAsync();
-            this.PollingTimer.Start();
+            // this if statement only starts polling when the shell has made this view active
+            if (this.IsActive)
+            {
+                await this.PollTelemetryDataAsync();
+                this.PollingTimer.Start();
+            }
         };
 
         this.Disposed += (s, e) =>
@@ -127,6 +133,13 @@ public class TelemetryDashboardView : UserControl
     private async Task PollTelemetryDataAsync()
     {
 
+        // this if statement stops overlapping polls when the api answers slower than the timer ticks
+        if (this.IsPolling)
+        {
+            return;
+        }
+
+        this.IsPolling = true;
         try
         {
             List<SensorDto> sensors = await this.ApiClient.GetSensorsAsync();
@@ -146,6 +159,37 @@ public class TelemetryDashboardView : UserControl
         {
             this.OfflinePanel.Visible = true;
         }
+        finally
+        {
+            this.IsPolling = false;
+        }
+
+    }
+
+    //------------------------------
+    // this method starts polling when the dashboard becomes visible in the shell
+    public void OnActivated()
+    {
+
+        this.IsActive = true;
+
+        // this if statement waits for the load event when the control has not been created yet
+        if (this.IsHandleCreated)
+        {
+            this.PollingTimer.Start();
+            _ = this.PollTelemetryDataAsync();
+        }
+
+    }
+
+    //------------------------------
+    // this method stops polling while the dashboard is hidden so it does not compete with the visible page
+    public void OnDeactivated()
+    {
+
+        this.IsActive = false;
+        this.PollingTimer.Stop();
+        this.DetailPopup.Hide();
 
     }
 
