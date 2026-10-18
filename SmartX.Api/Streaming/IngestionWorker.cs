@@ -25,6 +25,7 @@ public class IngestionWorker : BackgroundService
     private readonly StreamStatistics Statistics;
     private readonly LiveFeed Feed;
     private readonly TimelineStore Timelines;
+    private readonly InsightsEngine Insights;
     private readonly IngestionOptions Options;
     private readonly ILogger<IngestionWorker> Logger;
 
@@ -41,6 +42,7 @@ public class IngestionWorker : BackgroundService
         StreamStatistics statistics,
         LiveFeed feed,
         TimelineStore timelines,
+        InsightsEngine insights,
         IOptions<IngestionOptions> options,
         ILogger<IngestionWorker> logger)
     {
@@ -51,6 +53,7 @@ public class IngestionWorker : BackgroundService
         this.Statistics = statistics;
         this.Feed = feed;
         this.Timelines = timelines;
+        this.Insights = insights;
         this.Options = options.Value;
         this.Logger = logger;
     }
@@ -146,13 +149,13 @@ public class IngestionWorker : BackgroundService
             AnomalyReason = result.LastAnomalyReason
         });
 
-        this.EvaluateAnomalyAlert(result);
+        await this.EvaluateAnomalyAlertAsync(result);
 
     }
 
     //------------------------------
     // this method raises or clears the anomaly alert for a device using the alert set
-    private void EvaluateAnomalyAlert(IngestResult result)
+    private async Task EvaluateAnomalyAlertAsync(IngestResult result)
     {
 
         AlertKey key = new AlertKey(result.MacAddress, AlertKind.Anomaly);
@@ -166,6 +169,16 @@ public class IngestionWorker : BackgroundService
             if (this.Alerts.TryRaise(key, DateTime.UtcNow))
             {
                 this.Logger.LogInformation("anomaly alert raised for {Device}: {Reason}", result.DisplayName, result.LastAnomalyReason);
+
+                // this records the alert so the engine can learn what operators do after it
+                await this.Insights.RecordAsync(new ActionObservation
+                {
+                    Token = ActionTokens.Alert(result.MacAddress, AlertKind.Anomaly),
+                    Label = ActionTokens.AlertLabel(result.DisplayName, AlertKind.Anomaly),
+                    Kind = ActionEventKind.Alert,
+                    OccurredUtc = DateTime.UtcNow,
+                    MacAddress = result.MacAddress
+                }, CancellationToken.None);
             }
         }
         // this if statement clears the alert after three normal readings in a row so a flapping sensor does not toggle

@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore.Storage;
 using SmartX.Api.Contracts;
 using SmartX.Api.Data;
 using SmartX.Api.Data.Entities;
+using SmartX.Core.Analysis;
 using SmartX.Core.Commands;
 using SmartX.Core.Devices;
+using SmartX.Core.Enums;
 
 /// <summary>
 /// coordinates issuing and undoing device override commands with database and registry synchronisation
@@ -21,6 +23,7 @@ public class CommandService : ICommandService
     private readonly SmartXDbContext DbContext;
     private readonly DeviceRegistry Registry;
     private readonly CommandHistory History;
+    private readonly InsightsEngine Insights;
     private readonly ILogger<CommandService> Logger;
 
     #endregion
@@ -32,11 +35,13 @@ public class CommandService : ICommandService
         SmartXDbContext dbContext,
         DeviceRegistry registry,
         CommandHistory history,
+        InsightsEngine insights,
         ILogger<CommandService> logger)
     {
         this.DbContext = dbContext;
         this.Registry = registry;
         this.History = history;
+        this.Insights = insights;
         this.Logger = logger;
     }
 
@@ -145,6 +150,21 @@ public class CommandService : ICommandService
 
             this.History.Push(ToEntry(entity));
             this.Logger.LogInformation("command issued: {Label}", entity.Label);
+
+            // this loop teaches the engine which commands operators choose
+            for (int i = 0; i < planned.Count; i++)
+            {
+                DeviceChange change = planned[i].Change;
+                await this.Insights.RecordAsync(new ActionObservation
+                {
+                    Token = ActionTokens.Command(change.MacAddress, change.NewState),
+                    Label = ActionTokens.CommandLabel(change.DisplayName, planned[i].Unit, change.NewState),
+                    Kind = ActionEventKind.Command,
+                    OccurredUtc = entity.IssuedUtc,
+                    MacAddress = change.MacAddress
+                }, ct);
+            }
+
             return CommandResult.Ok(this.ToDto(entity));
         }
         finally

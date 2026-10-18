@@ -15,6 +15,7 @@ public class DisconnectMonitorService : BackgroundService
     private readonly DeviceRegistry Registry;
     private readonly AlertStateTracker Alerts;
     private readonly ISimulationClock Clock;
+    private readonly InsightsEngine Insights;
     private readonly ILogger<DisconnectMonitorService> Logger;
 
     #endregion
@@ -26,11 +27,13 @@ public class DisconnectMonitorService : BackgroundService
         DeviceRegistry registry,
         AlertStateTracker alerts,
         ISimulationClock clock,
+        InsightsEngine insights,
         ILogger<DisconnectMonitorService> logger)
     {
         this.Registry = registry;
         this.Alerts = alerts;
         this.Clock = clock;
+        this.Insights = insights;
         this.Logger = logger;
     }
 
@@ -50,7 +53,7 @@ public class DisconnectMonitorService : BackgroundService
             try
             {
                 await Task.Delay(2000, stoppingToken);
-                this.CheckDevices();
+                await this.CheckDevicesAsync();
             }
             catch (OperationCanceledException)
             {
@@ -67,7 +70,7 @@ public class DisconnectMonitorService : BackgroundService
 
     //------------------------------
     // this method compares every device's last seen time with the simulation clock
-    private void CheckDevices()
+    private async Task CheckDevicesAsync()
     {
 
         DateTime cutoff = this.Clock.CurrentUtc.AddSeconds(-3 * this.Clock.IntervalSeconds);
@@ -91,6 +94,16 @@ public class DisconnectMonitorService : BackgroundService
                 if (this.Alerts.TryRaise(key, DateTime.UtcNow))
                 {
                     this.Logger.LogWarning("device disconnected: {Device}", displayName);
+
+                    // this records the alert so the engine can learn what operators do after it
+                    await this.Insights.RecordAsync(new ActionObservation
+                    {
+                        Token = ActionTokens.Alert(macAddress, AlertKind.Disconnected),
+                        Label = ActionTokens.AlertLabel(displayName, AlertKind.Disconnected),
+                        Kind = ActionEventKind.Alert,
+                        OccurredUtc = DateTime.UtcNow,
+                        MacAddress = macAddress
+                    }, CancellationToken.None);
                 }
             }
             else if (this.Alerts.TryClear(key))
