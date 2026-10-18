@@ -16,6 +16,7 @@ public class SmartXDbContext : DbContext
     public DbSet<AttachmentEntity> Attachments { get; set; } = null!;
     public DbSet<CommandEntity> Commands { get; set; } = null!;
     public DbSet<CommandChangeEntity> CommandChanges { get; set; } = null!;
+    public DbSet<ActionEventEntity> ActionEvents { get; set; } = null!;
 
     #endregion
 
@@ -95,6 +96,14 @@ public class SmartXDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.HasIndex(e => e.CommandId);
+        });
+
+        modelBuilder.Entity<ActionEventEntity>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Token).IsRequired();
+            entity.Property(e => e.Label).IsRequired();
+            entity.HasIndex(e => e.OccurredUtc);
         });
 
     }

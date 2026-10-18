@@ -33,7 +33,16 @@ public static class SchemaReconciler
             "\"NewState\" REAL NULL, " +
             "\"SequenceIndex\" INTEGER NOT NULL, " +
             "CONSTRAINT \"FK_CommandChanges_Commands_CommandId\" FOREIGN KEY (\"CommandId\") REFERENCES \"Commands\" (\"Id\") ON DELETE CASCADE); " +
-            "CREATE INDEX IF NOT EXISTS \"IX_CommandChanges_CommandId\" ON \"CommandChanges\" (\"CommandId\");")
+            "CREATE INDEX IF NOT EXISTS \"IX_CommandChanges_CommandId\" ON \"CommandChanges\" (\"CommandId\");"),
+        ("ActionEvents",
+            "CREATE TABLE IF NOT EXISTS \"ActionEvents\" (" +
+            "\"Id\" INTEGER NOT NULL CONSTRAINT \"PK_ActionEvents\" PRIMARY KEY AUTOINCREMENT, " +
+            "\"OccurredUtc\" TEXT NOT NULL, " +
+            "\"Kind\" INTEGER NOT NULL, " +
+            "\"Token\" TEXT NOT NULL, " +
+            "\"Label\" TEXT NOT NULL, " +
+            "\"MacAddress\" TEXT NULL); " +
+            "CREATE INDEX IF NOT EXISTS \"IX_ActionEvents_OccurredUtc\" ON \"ActionEvents\" (\"OccurredUtc\");")
     };
 
     // this field lists every column that must exist for older database files getting brough forward without migrations
