@@ -55,6 +55,7 @@ public class Program
         builder.Services.AddSingleton<TimelineStore>();
         builder.Services.AddSingleton<CommandHistory>();
         builder.Services.AddScoped<ICommandService, CommandService>();
+        builder.Services.AddSingleton<InsightsEngine>();
 
         WebApplication app = builder.Build();
 
@@ -66,6 +67,7 @@ public class Program
         app.MapAttachmentEndpoints();
         app.MapStreamEndpoints();
         app.MapCommandEndpoints();
+        app.MapInsightEndpoints();
 
         app.Run();
 
@@ -196,6 +198,11 @@ public class Program
         // the timelines and the undo stack are rebuilt from the database so a restart keeps them
         StartupStateLoader.LoadTimelinesAsync(dbContext, timelines).GetAwaiter().GetResult();
         StartupStateLoader.RestoreCommandHistoryAsync(dbContext, history).GetAwaiter().GetResult();
+
+        // the action log is seeded once and replayed so suggestions work from the first request
+        InsightsEngine insights = scope.ServiceProvider.GetRequiredService<InsightsEngine>();
+        ActionHistorySeeder.SeedIfEmptyAsync(dbContext).GetAwaiter().GetResult();
+        StartupStateLoader.LoadActionHistoryAsync(dbContext, insights).GetAwaiter().GetResult();
 
     }
 

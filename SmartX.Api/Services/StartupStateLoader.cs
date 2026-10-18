@@ -4,8 +4,10 @@ using Microsoft.EntityFrameworkCore;
 using SmartX.Api.Data;
 using SmartX.Api.Data.Entities;
 using SmartX.Api.Streaming;
+using SmartX.Core.Analysis;
 using SmartX.Core.Commands;
 using SmartX.Core.Devices;
+using SmartX.Core.Enums;
 using SmartX.Core.Telemetry;
 
 /// <summary>
@@ -150,6 +152,44 @@ public static class StartupStateLoader
         }
 
         return commands.Count;
+
+    }
+
+    //------------------------------
+    // this method replays the stored action log into the insights engine oldest first
+    // returns the number of observations replayed
+    public static async Task<int> LoadActionHistoryAsync(
+        SmartXDbContext dbContext,
+        InsightsEngine engine,
+        CancellationToken ct = default)
+    {
+
+        List<ActionEventEntity> entities = await dbContext.ActionEvents
+            .AsNoTracking()
+            .OrderByDescending(e => e.OccurredUtc)
+            .ThenByDescending(e => e.Id)
+            .Take(5000)
+            .ToListAsync(ct);
+
+        entities.Reverse();
+
+        List<ActionObservation> observations = new List<ActionObservation>(entities.Count);
+        // this loop maps database entities to memory observations
+        for (int i = 0; i < entities.Count; i++)
+        {
+            ActionEventEntity e = entities[i];
+            observations.Add(new ActionObservation
+            {
+                Token = e.Token,
+                Label = e.Label,
+                Kind = e.Kind,
+                OccurredUtc = e.OccurredUtc,
+                MacAddress = e.MacAddress
+            });
+        }
+
+        engine.Replay(observations);
+        return observations.Count;
 
     }
 
