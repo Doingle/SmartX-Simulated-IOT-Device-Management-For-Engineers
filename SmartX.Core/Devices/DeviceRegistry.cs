@@ -173,6 +173,32 @@ public class DeviceRegistry
 
     }
 
+    //------------------------------
+    // this method checks whether an operator is holding an on off relay at a location switched off
+    // returns true when such a relay exists at the location
+    public bool IsRelayHeldOff(int locationNodeId)
+    {
+
+        lock (this.SyncRoot)
+        {
+            // this loop is a linear scan because only a handful of actuators exist per site and it runs once per batch
+            foreach (DeviceState device in this.DevicesByMac.Values)
+            {
+                if (device.IsActuator
+                    && device.LocationNodeId == locationNodeId
+                    && device.OverrideState.HasValue
+                    && device.OverrideState.Value == 0
+                    && string.Equals(device.Unit, "on/off", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+
+    }
+
     #endregion
 }
 //------------------------------EOF------------------------------\\

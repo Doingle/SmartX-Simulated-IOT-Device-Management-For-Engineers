@@ -14,6 +14,8 @@ public class SmartXDbContext : DbContext
     public DbSet<SensorEntity> Sensors { get; set; } = null!;
     public DbSet<TelemetryRecordEntity> TelemetryRecords { get; set; } = null!;
     public DbSet<AttachmentEntity> Attachments { get; set; } = null!;
+    public DbSet<CommandEntity> Commands { get; set; } = null!;
+    public DbSet<CommandChangeEntity> CommandChanges { get; set; } = null!;
 
     #endregion
 
@@ -77,6 +79,22 @@ public class SmartXDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.SensorId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CommandEntity>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Label).IsRequired();
+            entity.HasMany(e => e.Changes)
+                  .WithOne(e => e.Command)
+                  .HasForeignKey(e => e.CommandId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CommandChangeEntity>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.CommandId);
         });
 
     }

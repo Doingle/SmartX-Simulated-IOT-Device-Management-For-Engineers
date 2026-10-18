@@ -4,10 +4,12 @@ using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using SmartX.Api.Configuration;
 using SmartX.Api.Contracts;
+using SmartX.Api.Data.Entities;
 using SmartX.Api.Services;
 using SmartX.Core.Analysis;
 using SmartX.Core.Enums;
 using SmartX.Core.Streaming;
+using SmartX.Core.Telemetry;
 
 /// <summary>
 /// background service draining the ingestion lanes with critical packets always processing first
@@ -22,6 +24,7 @@ public class IngestionWorker : BackgroundService
     private readonly AlertStateTracker Alerts;
     private readonly StreamStatistics Statistics;
     private readonly LiveFeed Feed;
+    private readonly TimelineStore Timelines;
     private readonly IngestionOptions Options;
     private readonly ILogger<IngestionWorker> Logger;
 
@@ -37,6 +40,7 @@ public class IngestionWorker : BackgroundService
         AlertStateTracker alerts,
         StreamStatistics statistics,
         LiveFeed feed,
+        TimelineStore timelines,
         IOptions<IngestionOptions> options,
         ILogger<IngestionWorker> logger)
     {
@@ -46,6 +50,7 @@ public class IngestionWorker : BackgroundService
         this.Alerts = alerts;
         this.Statistics = statistics;
         this.Feed = feed;
+        this.Timelines = timelines;
         this.Options = options.Value;
         this.Logger = logger;
     }
@@ -115,6 +120,14 @@ public class IngestionWorker : BackgroundService
         if (result.LastTimestampUtc > this.Clock.CurrentUtc)
         {
             this.Clock.Advance(result.LastTimestampUtc);
+        }
+
+        // this loop adds every persisted reading to the sorted timeline so graphs never need sorting
+        SensorTimeline timeline = this.Timelines.GetOrCreate(result.SensorId);
+        for (int i = 0; i < result.Records.Count; i++)
+        {
+            TelemetryRecordEntity record = result.Records[i];
+            timeline.Record(record.TimestampUtc, new TimelinePoint(record.Value, record.IsAnomaly, record.AnomalyReason));
         }
 
         this.Feed.Add(new FeedEntryDto

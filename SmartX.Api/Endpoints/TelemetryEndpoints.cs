@@ -1,6 +1,7 @@
 namespace SmartX.Api.Endpoints;
 
 using System.Diagnostics;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SmartX.Api.Configuration;
@@ -13,6 +14,7 @@ using SmartX.Core.Analysis;
 using SmartX.Core.Devices;
 using SmartX.Core.Enums;
 using SmartX.Core.Streaming;
+using SmartX.Core.Telemetry;
 
 /// <summary>
 /// provides extension methods for mapping telemetry HTTP endpoints
@@ -54,8 +56,8 @@ public static class TelemetryEndpoints
             // this lookup is the constant time dictionary hit on the MAC address
             bool found = registry.TryRead(
                 macAddress,
-                d => (d.SensorId, d.Category, d.ValueKind, d.Unit, d.LastValue),
-                out (Guid SensorId, SensorCategory Category, TelemetryValueKind ValueKind, string Unit, double? LastValue) device);
+                d => (d.SensorId, d.Category, d.ValueKind, d.Unit, d.LastValue, d.LocationNodeId),
+                out (Guid SensorId, SensorCategory Category, TelemetryValueKind ValueKind, string Unit, double? LastValue, int LocationNodeId) device);
 
             if (!found)
             {
@@ -70,7 +72,8 @@ public static class TelemetryEndpoints
             batch.SensorId = device.SensorId;
             batch.MacAddress = macAddress;
 
-            int severity = PacketTriage.Classify(device.Category, device.Unit, device.LastValue, batch.Batches, batch.Priority, options.Value, thresholds.Value);
+            bool relayHeldOff = device.Category == SensorCategory.PowerConsumption && registry.IsRelayHeldOff(device.LocationNodeId);
+            int severity = PacketTriage.Classify(device.Category, device.Unit, device.LastValue, batch.Batches, batch.Priority, options.Value, thresholds.Value, relayHeldOff);
             QueuedPacket packet = new QueuedPacket
             {
                 Batch = batch,
@@ -129,6 +132,43 @@ public static class TelemetryEndpoints
                     AnomalyReason = r.AnomalyReason,
                     BatchId = r.BatchId,
                     SequenceIndex = r.SequenceIndex
+                });
+            }
+
+            return Results.Ok(dtos);
+        });
+
+        // GET /api/telemetry/{sensorId}/timeline
+        app.MapGet("/api/telemetry/{sensorId:guid}/timeline", (Guid sensorId, string? after, int? take, TimelineStore timelines) =>
+        {
+            int limit = take.HasValue ? Math.Min(Math.Max(1, take.Value), 500) : 200;
+
+            // this if statement parses the optional start time as utc so clients can ask only for new points
+            DateTime? afterUtc = null;
+            if (!string.IsNullOrWhiteSpace(after))
+            {
+                if (!DateTime.TryParse(after, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime parsed))
+                {
+                    return Results.BadRequest(new { error = "after must be an ISO 8601 timestamp" });
+                }
+                afterUtc = parsed;
+            }
+
+            if (!timelines.TryGet(sensorId, out SensorTimeline timeline))
+            {
+                return Results.NotFound(new { error = "no timeline for this sensor" });
+            }
+
+            List<KeyValuePair<DateTime, TimelinePoint>> points = timeline.GetAfter(afterUtc, limit);
+            List<TimelinePointDto> dtos = new List<TimelinePointDto>(points.Count);
+            for (int i = 0; i < points.Count; i++)
+            {
+                dtos.Add(new TimelinePointDto
+                {
+                    TimestampUtc = DateTime.SpecifyKind(points[i].Key, DateTimeKind.Utc),
+                    Value = points[i].Value.Value,
+                    IsAnomaly = points[i].Value.IsAnomaly,
+                    AnomalyReason = points[i].Value.AnomalyReason
                 });
             }
 
