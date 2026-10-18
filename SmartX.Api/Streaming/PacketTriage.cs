@@ -22,7 +22,8 @@ public static class PacketTriage
         double[][]? batches,
         PacketPriority deviceHint,
         IngestionOptions options,
-        AnomalyThresholdOptions thresholds)
+        AnomalyThresholdOptions thresholds,
+        bool relayHeldOff = false)
     {
 
         // this if statement honours a device that flags its own packet as critical
@@ -52,7 +53,10 @@ public static class PacketTriage
                     PowerReading current = new PowerReading((int)value);
                     PowerReading prior = new PowerReading((int)previous.Value);
                     PowerReading delta = current - prior;
-                    if (Math.Abs(delta.Watts) > thresholds.MaxPowerDeltaWatts || (value == 0 && previous.Value > 0))
+
+                    // this if statement ignores zero watts while an operator holds the relay off
+                    bool expectedCut = relayHeldOff && value == 0;
+                    if (!expectedCut && (Math.Abs(delta.Watts) > thresholds.MaxPowerDeltaWatts || (value == 0 && previous.Value > 0)))
                     {
                         severity = Math.Max(severity, 3);
                     }

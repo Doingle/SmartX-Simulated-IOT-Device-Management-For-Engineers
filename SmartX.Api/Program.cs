@@ -10,6 +10,7 @@ using SmartX.Api.Seeding;
 using SmartX.Api.Services;
 using SmartX.Api.Streaming;
 using SmartX.Core.Analysis;
+using SmartX.Core.Commands;
 using SmartX.Core.Devices;
 using SmartX.Core.Enums;
 using SmartX.Core.Streaming;
@@ -51,6 +52,9 @@ public class Program
         builder.Services.AddSingleton<LiveFeed>();
         builder.Services.AddHostedService<IngestionWorker>();
         builder.Services.AddHostedService<DisconnectMonitorService>();
+        builder.Services.AddSingleton<TimelineStore>();
+        builder.Services.AddSingleton<CommandHistory>();
+        builder.Services.AddScoped<ICommandService, CommandService>();
 
         WebApplication app = builder.Build();
 
@@ -61,6 +65,7 @@ public class Program
         app.MapTelemetryEndpoints();
         app.MapAttachmentEndpoints();
         app.MapStreamEndpoints();
+        app.MapCommandEndpoints();
 
         app.Run();
 
@@ -107,6 +112,8 @@ public class Program
         ILocationTreeService treeService = scope.ServiceProvider.GetRequiredService<ILocationTreeService>();
         ISimulationClock clock = scope.ServiceProvider.GetRequiredService<ISimulationClock>();
         DeviceRegistry registry = scope.ServiceProvider.GetRequiredService<DeviceRegistry>();
+        TimelineStore timelines = scope.ServiceProvider.GetRequiredService<TimelineStore>();
+        CommandHistory history = scope.ServiceProvider.GetRequiredService<CommandHistory>();
 
         dbContext.Database.EnsureCreated();
         SchemaReconciler.ReconcileAsync(dbContext).GetAwaiter().GetResult();
@@ -185,6 +192,10 @@ public class Program
             DateTime latest = dbContext.TelemetryRecords.Max(r => (DateTime?)r.TimestampUtc) ?? DateTime.UtcNow;
             clock.Advance(latest);
         }
+
+        // the timelines and the undo stack are rebuilt from the database so a restart keeps them
+        StartupStateLoader.LoadTimelinesAsync(dbContext, timelines).GetAwaiter().GetResult();
+        StartupStateLoader.RestoreCommandHistoryAsync(dbContext, history).GetAwaiter().GetResult();
 
     }
 

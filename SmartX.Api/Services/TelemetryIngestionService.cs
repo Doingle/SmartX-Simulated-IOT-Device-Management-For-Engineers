@@ -125,6 +125,9 @@ public class TelemetryIngestionService : ITelemetryIngestionService
         DateTime maxTimestamp = device.LastSeenUtc ?? DateTime.MinValue;
         DateTime? previousTimestamp = device.LastSeenUtc;
 
+        // this check lets zero power pass quietly while an operator holds the relay at this location off
+        bool relayHeldOff = device.Category == SensorCategory.PowerConsumption && this.Registry.IsRelayHeldOff(device.LocationNodeId);
+
         // this loop iterates through values to create telemetry records for each value
         for (int i = 0; i < allValuesToPersist.Count; i++)
         {
@@ -153,6 +156,16 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 previousTimestamp: previousTimestamp,
                 unit: device.Unit);
 
+            bool isAnomaly = anomalyResult.IsAnomaly;
+            string? anomalyReason = anomalyResult.Reason;
+
+            // this if statement treats zero watts as expected because the operator cut the power on purpose
+            if (relayHeldOff && rawVal == 0)
+            {
+                isAnomaly = false;
+                anomalyReason = null;
+            }
+
             TelemetryRecordEntity entity = new TelemetryRecordEntity
             {
                 SensorId = device.SensorId,
@@ -161,8 +174,8 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 ValueKind = packet.Kind,
                 BatchId = batchId,
                 SequenceIndex = i,
-                IsAnomaly = anomalyResult.IsAnomaly,
-                AnomalyReason = anomalyResult.Reason
+                IsAnomaly = isAnomaly,
+                AnomalyReason = anomalyReason
             };
 
             recordsToSave.Add(entity);
