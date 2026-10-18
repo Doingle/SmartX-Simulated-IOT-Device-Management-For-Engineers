@@ -1,4 +1,4 @@
-# PROG7312_POE_Part1_Task2
+# PROG7312_POE_Part2_Task2
 
 **Author:** ST10434135 | Dylan Jurgens
 
