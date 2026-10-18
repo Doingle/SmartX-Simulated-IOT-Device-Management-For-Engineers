@@ -97,3 +97,14 @@ public class SimulationClockDto
     public DateTime CurrentUtc { get; set; }
     public int IntervalSeconds { get; set; }
 }
+
+/// <summary>
+/// dto representing one point on a sensor timeline
+/// </summary>
+public class TimelinePointDto
+{
+    public DateTime TimestampUtc { get; set; }
+    public double Value { get; set; }
+    public bool IsAnomaly { get; set; }
+    public string? AnomalyReason { get; set; }
+}

@@ -3,7 +3,10 @@ namespace SmartX.Api.Services;
 using Microsoft.EntityFrameworkCore;
 using SmartX.Api.Data;
 using SmartX.Api.Data.Entities;
+using SmartX.Api.Streaming;
+using SmartX.Core.Commands;
 using SmartX.Core.Devices;
+using SmartX.Core.Telemetry;
 
 /// <summary>
 /// loads initial state from the database into memory registries on application startup
@@ -51,7 +54,8 @@ public static class StartupStateLoader
                 Unit = sensor.Unit,
                 LocationNodeId = sensor.LocationNodeId,
                 LocationPath = path,
-                LastSeenUtc = sensor.LastSeenUtc
+                LastSeenUtc = sensor.LastSeenUtc,
+                OverrideState = sensor.OverrideState
             };
 
             int consecutiveNormal = 0;
@@ -82,6 +86,74 @@ public static class StartupStateLoader
 
     }
 
+    //------------------------------
+    // this method fills every sensor timeline with its latest 500 stored readings
+    // returns the number of points loaded
+    public static async Task<int> LoadTimelinesAsync(
+        SmartXDbContext dbContext,
+        TimelineStore timelines,
+        CancellationToken ct = default)
+    {
+
+        List<Guid> sensorIds = await dbContext.Sensors
+            .AsNoTracking()
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+
+        int totalLoaded = 0;
+
+        // this loop loads recent readings for each sensor into its in memory timeline
+        for (int i = 0; i < sensorIds.Count; i++)
+        {
+            Guid sensorId = sensorIds[i];
+            List<TelemetryRecordEntity> records = await dbContext.TelemetryRecords
+                .AsNoTracking()
+                .Where(r => r.SensorId == sensorId)
+                .OrderByDescending(r => r.TimestampUtc)
+                .Take(500)
+                .ToListAsync(ct);
+
+            SensorTimeline timeline = timelines.GetOrCreate(sensorId);
+            for (int j = 0; j < records.Count; j++)
+            {
+                TelemetryRecordEntity record = records[j];
+                timeline.Record(record.TimestampUtc, new TimelinePoint(record.Value, record.IsAnomaly, record.AnomalyReason));
+            }
+
+            totalLoaded += records.Count;
+        }
+
+        return totalLoaded;
+
+    }
+
+    //------------------------------
+    // this method rebuilds the undo stack from commands that have not been undone, oldest first so the newest ends on top
+    // returns the number of commands restored
+    public static async Task<int> RestoreCommandHistoryAsync(
+        SmartXDbContext dbContext,
+        CommandHistory history,
+        CancellationToken ct = default)
+    {
+
+        List<CommandEntity> commands = await dbContext.Commands
+            .AsNoTracking()
+            .Include(c => c.Changes)
+            .Where(c => !c.IsUndone)
+            .OrderBy(c => c.Id)
+            .ToListAsync(ct);
+
+        // this loop pushes stored active commands in chronological order so the newest ends on top of the stack
+        for (int i = 0; i < commands.Count; i++)
+        {
+            history.Push(CommandService.ToEntry(commands[i]));
+        }
+
+        return commands.Count;
+
+    }
+
     #endregion
 }
 //------------------------------EOF------------------------------\\
+
