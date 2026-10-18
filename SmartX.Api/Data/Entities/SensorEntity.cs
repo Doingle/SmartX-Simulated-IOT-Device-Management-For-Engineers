@@ -16,5 +16,6 @@ public class SensorEntity
     public int LocationNodeId { get; set; }
     public LocationNodeEntity? LocationNode { get; set; }
     public DateTime? LastSeenUtc { get; set; }
+    public double? OverrideState { get; set; }
 
 }
