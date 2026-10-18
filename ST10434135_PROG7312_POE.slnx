@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="SmartX.Core/SmartX.Core.csproj" />
   <Project Path="SmartX.Api/SmartX.Api.csproj" />
+  <Project Path="SmartX.DeviceSimulator/SmartX.DeviceSimulator.csproj" />
   <Project Path="ST10434135_PROG7312_POE/SmartX.Interface.csproj" />
 </Solution>
