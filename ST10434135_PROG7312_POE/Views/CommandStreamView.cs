@@ -39,6 +39,12 @@ public class CommandStreamView : UserControl, IActivatableView
     private bool IsPolling;
     private bool RefreshRequested;
     private readonly Panel PanelRightColumn;
+    private readonly SuggestedActionsControl Suggestions;
+    private readonly CommandPanelControl CommandPanel;
+    private readonly TimelineChartControl Timeline;
+    private readonly System.Windows.Forms.Timer SearchLogTimer;
+    private string LastLoggedSearch = string.Empty;
+    private string? SelectedMac;
 
     #endregion
 
@@ -63,6 +69,11 @@ public class CommandStreamView : UserControl, IActivatableView
         this.SearchDebounceTimer = new System.Windows.Forms.Timer
         {
             Interval = 400
+        };
+
+        this.SearchLogTimer = new System.Windows.Forms.Timer
+        {
+            Interval = 1500
         };
 
         this.OfflinePanel = new Panel
@@ -251,14 +262,26 @@ public class CommandStreamView : UserControl, IActivatableView
             BackColor = Theme.LightBackground
         };
 
-        Label rightPlaceholder = new Label
+        TableLayoutPanel rightLayout = new TableLayoutPanel
         {
-            Text = "Commands, timeline and suggestions load here.",
-            Font = Theme.Body,
-            ForeColor = Theme.TextMuted,
-            AutoSize = true
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3
         };
-        this.PanelRightColumn.Controls.Add(rightPlaceholder);
+        rightLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 30F));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 32F));
+
+        this.Suggestions = new SuggestedActionsControl { Dock = DockStyle.Fill };
+        this.CommandPanel = new CommandPanelControl { Dock = DockStyle.Fill };
+        this.Timeline = new TimelineChartControl { Dock = DockStyle.Fill };
+
+        rightLayout.Controls.Add(this.Suggestions, 0, 0);
+        rightLayout.Controls.Add(this.CommandPanel, 0, 1);
+        rightLayout.Controls.Add(this.Timeline, 0, 2);
+
+        this.PanelRightColumn.Controls.Add(rightLayout);
 
         body.Controls.Add(this.PanelRightColumn, 1, 0);
         root.Controls.Add(body, 0, 1);
@@ -274,11 +297,43 @@ public class CommandStreamView : UserControl, IActivatableView
             await this.PollAsync();
         };
 
+        this.SearchLogTimer.Tick += async (s, e) => await this.LogSearchAsync();
+
         this.TextSearch.TextChanged += (s, e) =>
         {
             this.SearchDebounceTimer.Stop();
             this.SearchDebounceTimer.Start();
+
+            this.SearchLogTimer.Stop();
+            this.SearchLogTimer.Start();
         };
+
+        this.ListDevices.SelectedIndexChanged += (s, e) =>
+        {
+            if (this.ListDevices.SelectedItems.Count == 0)
+            {
+                return;
+            }
+
+            string? mac = this.ListDevices.SelectedItems[0].Tag as string;
+            if (string.IsNullOrEmpty(mac) || string.Equals(mac, this.SelectedMac, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            this.SelectedMac = mac;
+            if (this.LatestDevicesByMac.TryGetValue(mac, out DeviceStreamDto? device) && device != null)
+            {
+                this.CommandPanel.SetDevice(device);
+                this.Timeline.ShowSensor(device.SensorId, device.DisplayName, device.Unit);
+                _ = this.Timeline.RefreshAsync(this.ApiClient);
+            }
+        };
+
+        this.CommandPanel.CommandRequested += async (s, request) => await this.IssueCommandAsync(request);
+        this.CommandPanel.UndoRequested += async (s, e) => await this.UndoAsync();
+        this.Suggestions.SuggestionChosen += async (s, suggestion) => await this.ApplySuggestionAsync(suggestion);
+        this.Suggestions.DeviceRequested += (s, mac) => this.TextSearch.Text = mac;
 
         this.ComboCategory.SelectedIndexChanged += async (s, e) => await this.PollAsync();
         this.ComboAlertState.SelectedIndexChanged += async (s, e) => await this.PollAsync();
@@ -296,6 +351,7 @@ public class CommandStreamView : UserControl, IActivatableView
         {
             this.PollingTimer.Stop();
             this.SearchDebounceTimer.Stop();
+            this.SearchLogTimer.Stop();
             this.ToolTipManager.Dispose();
         };
 
@@ -327,6 +383,20 @@ public class CommandStreamView : UserControl, IActivatableView
             this.UpdateStatusStrip(status);
             this.UpdateDeviceList(devices);
             this.AppendFeed(feed);
+
+            CommandHistoryDto history = await this.ApiClient.GetCommandHistoryAsync();
+            InsightsResponseDto insights = await this.ApiClient.GetInsightsAsync();
+            this.CommandPanel.RenderHistory(history);
+            this.Suggestions.Render(insights);
+
+            // this if statement keeps the command panel in step with the latest state of the selected device
+            if (this.SelectedMac != null && this.LatestDevicesByMac.TryGetValue(this.SelectedMac, out DeviceStreamDto? selected))
+            {
+                this.CommandPanel.SetDevice(selected);
+            }
+
+            await this.Timeline.RefreshAsync(this.ApiClient);
+
             this.OfflinePanel.Visible = false;
         }
         catch (Exception)
@@ -342,6 +412,129 @@ public class CommandStreamView : UserControl, IActivatableView
                 this.RefreshRequested = false;
                 _ = this.PollAsync();
             }
+        }
+
+    }
+
+    //------------------------------
+    // this method issues an override command to the API and refreshes the stream
+    private async Task IssueCommandAsync(CommandRequestDto request)
+    {
+
+        this.CommandPanel.SetBusy(true);
+        try
+        {
+            CommandDto command = await this.ApiClient.IssueCommandAsync(request);
+            this.CommandPanel.ShowStatus("Sent: " + command.Label, false);
+            await this.PollAsync();
+        }
+        catch (SmartXApiException ex)
+        {
+            this.CommandPanel.ShowStatus(ex.Message, true);
+            this.ShowMessageBox(ex.Message, "Command rejected", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception)
+        {
+            this.CommandPanel.ShowStatus("Failed to send command: Smart-X API is offline", true);
+        }
+        finally
+        {
+            this.CommandPanel.SetBusy(false);
+        }
+
+    }
+
+    //------------------------------
+    // this method requests an undo of the newest command from the API
+    private async Task UndoAsync()
+    {
+
+        this.CommandPanel.SetBusy(true);
+        try
+        {
+            CommandDto? command = await this.ApiClient.UndoLastCommandAsync();
+            if (command == null)
+            {
+                this.CommandPanel.ShowStatus("There is no command to undo", true);
+            }
+            else
+            {
+                this.CommandPanel.ShowStatus("Undone: " + command.Label, false);
+                await this.PollAsync();
+            }
+        }
+        catch (SmartXApiException ex)
+        {
+            this.CommandPanel.ShowStatus(ex.Message, true);
+            this.ShowMessageBox(ex.Message, "Command rejected", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception)
+        {
+            this.CommandPanel.ShowStatus("Failed to undo command: Smart-X API is offline", true);
+        }
+        finally
+        {
+            this.CommandPanel.SetBusy(false);
+        }
+
+    }
+
+    //------------------------------
+    // this method applies an engine suggestion by issuing a command, filtering to a device, or searching
+    private async Task ApplySuggestionAsync(SuggestionDto suggestion)
+    {
+
+        if (string.Equals(suggestion.Kind, "Command", StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrEmpty(suggestion.MacAddress))
+            {
+                return;
+            }
+
+            CommandRequestDto request = new CommandRequestDto
+            {
+                Label = suggestion.Title
+            };
+            request.Changes.Add(new CommandChangeRequestDto
+            {
+                MacAddress = suggestion.MacAddress,
+                State = suggestion.ProposedState
+            });
+            await this.IssueCommandAsync(request);
+        }
+        else if (string.Equals(suggestion.Kind, "Inspect", StringComparison.OrdinalIgnoreCase))
+        {
+            this.TextSearch.Text = suggestion.MacAddress ?? string.Empty;
+        }
+        else if (string.Equals(suggestion.Kind, "Search", StringComparison.OrdinalIgnoreCase))
+        {
+            this.TextSearch.Text = suggestion.Query ?? string.Empty;
+        }
+
+    }
+
+    //------------------------------
+    // this method reports a settled search to the action engine once the operator stops typing
+    private async Task LogSearchAsync()
+    {
+
+        this.SearchLogTimer.Stop();
+        string query = this.TextSearch.Text.Trim();
+
+        // this if statement skips short text and repeats so the engine only learns deliberate searches
+        if (query.Length < 3 || string.Equals(query, this.LastLoggedSearch, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        this.LastLoggedSearch = query;
+        try
+        {
+            await this.ApiClient.LogSearchAsync(query);
+        }
+        // this catch ignores logging failures because search must keep working when the engine is unavailable
+        catch (Exception)
+        {
         }
 
     }
@@ -684,6 +877,24 @@ public class CommandStreamView : UserControl, IActivatableView
 
             default:
                 return null;
+        }
+
+    }
+
+    //------------------------------
+    // this method displays a modal message box centered on and owned by the active parent form
+    private void ShowMessageBox(string message, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
+    {
+
+        Form? ownerForm = this.FindForm();
+        if (ownerForm != null)
+        {
+            ownerForm.Activate();
+            MessageBox.Show(ownerForm, message, caption, buttons, icon);
+        }
+        else
+        {
+            MessageBox.Show(this, message, caption, buttons, icon);
         }
 
     }

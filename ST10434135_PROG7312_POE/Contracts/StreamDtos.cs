@@ -67,4 +67,13 @@ public class AlertDto
     public string Kind { get; set; } = string.Empty;
     public DateTime RaisedUtc { get; set; }
 }
+
+// client dto representing one point on a sensor timeline
+public class TimelinePointDto
+{
+    public DateTime TimestampUtc { get; set; }
+    public double Value { get; set; }
+    public bool IsAnomaly { get; set; }
+    public string? AnomalyReason { get; set; }
+}
 //------------------------------EOF------------------------------\\

@@ -1,5 +1,6 @@
 namespace SmartX.Interface.Services;
 
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -256,6 +257,124 @@ public class SmartXApiClient
             await EnsureSuccessResponseAsync(response, reqCt);
             List<FeedEntryDto>? result = await response.Content.ReadFromJsonAsync<List<FeedEntryDto>>(cancellationToken: reqCt);
             return result ?? new List<FeedEntryDto>();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method sends an override command to the API
+    // returns the created CommandDto
+    public async Task<CommandDto> IssueCommandAsync(CommandRequestDto request, CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.PostAsJsonAsync("/api/commands", request, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            CommandDto? result = await response.Content.ReadFromJsonAsync<CommandDto>(cancellationToken: reqCt);
+            return result ?? throw new SmartXApiException("failed to deserialize command response");
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method asks the API to undo the newest command
+    // returns the undone CommandDto or null when there was nothing to undo
+    public async Task<CommandDto?> UndoLastCommandAsync(CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            try
+            {
+                HttpResponseMessage response = await Client.PostAsJsonAsync("/api/commands/undo", new { }, reqCt);
+                await EnsureSuccessResponseAsync(response, reqCt);
+                return await response.Content.ReadFromJsonAsync<CommandDto>(cancellationToken: reqCt);
+            }
+            catch (SmartXApiException ex) when (ex.StatusCode == 409)
+            {
+                return null;
+            }
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method fetches the undo stack and recently undone commands
+    // returns the CommandHistoryDto
+    public async Task<CommandHistoryDto> GetCommandHistoryAsync(int take = 15, CancellationToken ct = default)
+    {
+
+        string uri = $"/api/commands/history?take={take}";
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync(uri, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            CommandHistoryDto? result = await response.Content.ReadFromJsonAsync<CommandHistoryDto>(cancellationToken: reqCt);
+            return result ?? new CommandHistoryDto();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method fetches timeline points for a sensor newer than an optional timestamp
+    // returns the points oldest first
+    public async Task<List<TimelinePointDto>> GetTimelineAsync(Guid sensorId, DateTime? afterUtc, int take = 200, CancellationToken ct = default)
+    {
+
+        string uri = $"/api/telemetry/{sensorId}/timeline?take={take}";
+        if (afterUtc.HasValue)
+        {
+            string encoded = Uri.EscapeDataString(afterUtc.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
+            uri += $"&after={encoded}";
+        }
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            try
+            {
+                HttpResponseMessage response = await Client.GetAsync(uri, reqCt);
+                await EnsureSuccessResponseAsync(response, reqCt);
+                List<TimelinePointDto>? result = await response.Content.ReadFromJsonAsync<List<TimelinePointDto>>(cancellationToken: reqCt);
+                return result ?? new List<TimelinePointDto>();
+            }
+            catch (SmartXApiException ex) when (ex.StatusCode == 404)
+            {
+                return new List<TimelinePointDto>();
+            }
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method reports a search to the action engine
+    // returns the logged search details
+    public async Task<SearchLoggedDto> LogSearchAsync(string query, CancellationToken ct = default)
+    {
+
+        SearchLogRequestDto request = new SearchLogRequestDto { Query = query };
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.PostAsJsonAsync("/api/insights/searches", request, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            SearchLoggedDto? result = await response.Content.ReadFromJsonAsync<SearchLoggedDto>(cancellationToken: reqCt);
+            return result ?? new SearchLoggedDto();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method fetches suggested actions and automated insights
+    // returns the InsightsResponseDto
+    public async Task<InsightsResponseDto> GetInsightsAsync(CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync("/api/insights/suggestions", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            InsightsResponseDto? result = await response.Content.ReadFromJsonAsync<InsightsResponseDto>(cancellationToken: reqCt);
+            return result ?? new InsightsResponseDto();
         }, ApiSettings.DefaultTimeoutSeconds, false, ct);
 
     }
