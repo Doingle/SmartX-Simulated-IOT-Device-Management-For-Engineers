@@ -1,0 +1,693 @@
+namespace SmartX.Interface.Views;
+
+using SmartX.Interface.Contracts;
+using SmartX.Interface.Services;
+using SmartX.Interface.Theme;
+using Color = System.Drawing.Color;
+using Label = System.Windows.Forms.Label;
+
+/// <summary>
+/// user control providing real-time command stream monitoring, live device filtering, and packet feed
+/// </summary>
+public class CommandStreamView : UserControl, IActivatableView
+{
+    #region Fields
+
+    private readonly SmartXApiClient ApiClient;
+    private readonly System.Windows.Forms.Timer PollingTimer;
+    private readonly System.Windows.Forms.Timer SearchDebounceTimer;
+    private readonly Panel OfflinePanel;
+    private readonly TextBox TextSearch;
+    private readonly ComboBox ComboCategory;
+    private readonly ComboBox ComboAlertState;
+    private readonly Label LabelResultCount;
+    private readonly ListView ListDevices;
+    private readonly ListView ListFeed;
+    private readonly Label LabelStandardQueue;
+    private readonly Label LabelCriticalQueue;
+    private readonly Label LabelProcessed;
+    private readonly Label LabelLastCritical;
+    private readonly Label LabelActiveAlerts;
+    private readonly Label LabelSuppressed;
+    private readonly Label LabelTraffic;
+    private readonly Label LabelSimTime;
+    private readonly ToolTip ToolTipManager;
+    private readonly Dictionary<string, ListViewItem> DeviceRowsByMac = new Dictionary<string, ListViewItem>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DeviceStreamDto> LatestDevicesByMac = new Dictionary<string, DeviceStreamDto>(StringComparer.OrdinalIgnoreCase);
+    private long LastFeedSequence;
+    private bool IsActive;
+    private bool IsPolling;
+    private bool RefreshRequested;
+    private readonly Panel PanelRightColumn;
+
+    #endregion
+
+    #region Constructors
+
+    // initialises a new instance of CommandStreamView configuring layout controls and polling timers
+    public CommandStreamView(SmartXApiClient apiClient)
+    {
+
+        this.ApiClient = apiClient;
+        this.ToolTipManager = new ToolTip();
+
+        this.AutoScaleMode = AutoScaleMode.Dpi;
+        this.Dock = DockStyle.Fill;
+        this.BackColor = Theme.LightBackground;
+
+        this.PollingTimer = new System.Windows.Forms.Timer
+        {
+            Interval = 1500
+        };
+
+        this.SearchDebounceTimer = new System.Windows.Forms.Timer
+        {
+            Interval = 400
+        };
+
+        this.OfflinePanel = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 36,
+            BackColor = Theme.Danger,
+            Visible = false,
+            Padding = new Padding(Theme.SpacingMd, 8, Theme.SpacingMd, 8)
+        };
+
+        Label offlineText = new Label
+        {
+            Text = "Smart-X API is offline - retrying connection...",
+            Font = Theme.BodyStrong,
+            ForeColor = Color.White,
+            Dock = DockStyle.Left,
+            AutoSize = true
+        };
+        this.OfflinePanel.Controls.Add(offlineText);
+
+        TableLayoutPanel root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72F));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        FlowLayoutPanel statusStrip = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Theme.Surface,
+            Padding = new Padding(Theme.SpacingSm, 8, Theme.SpacingSm, 8),
+            WrapContents = false,
+            AutoScroll = true
+        };
+
+        this.LabelStandardQueue = AddStatTile(statusStrip, "Standard queue");
+        this.LabelCriticalQueue = AddStatTile(statusStrip, "Critical queue");
+        this.LabelProcessed = AddStatTile(statusStrip, "Processed");
+        this.LabelLastCritical = AddStatTile(statusStrip, "Last critical wait");
+        this.LabelActiveAlerts = AddStatTile(statusStrip, "Active alerts");
+        this.LabelSuppressed = AddStatTile(statusStrip, "Duplicates suppressed");
+        this.LabelTraffic = AddStatTile(statusStrip, "Device traffic");
+        this.LabelSimTime = AddStatTile(statusStrip, "Simulated time");
+
+        root.Controls.Add(statusStrip, 0, 0);
+
+        TableLayoutPanel body = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
+            Padding = new Padding(Theme.SpacingSm)
+        };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        TableLayoutPanel leftColumn = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4
+        };
+        leftColumn.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        leftColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+        leftColumn.RowStyles.Add(new RowStyle(SizeType.Percent, 55F));
+        leftColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
+        leftColumn.RowStyles.Add(new RowStyle(SizeType.Percent, 45F));
+
+        FlowLayoutPanel filterBar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Theme.LightBackground,
+            Padding = new Padding(0, 6, 0, 6),
+            WrapContents = false
+        };
+
+        this.TextSearch = new TextBox
+        {
+            Width = 260,
+            PlaceholderText = "Search name, MAC or location",
+            Font = Theme.Body
+        };
+
+        this.ComboCategory = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = Theme.Body,
+            Width = 160
+        };
+        this.ComboCategory.Items.Add("All categories");
+        Array categories = Enum.GetValues(typeof(SensorCategory));
+        for (int i = 0; i < categories.Length; i++)
+        {
+            this.ComboCategory.Items.Add(DisplayFormat.Category((SensorCategory)categories.GetValue(i)!));
+        }
+        this.ComboCategory.SelectedIndex = 0;
+
+        this.ComboAlertState = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = Theme.Body,
+            Width = 140
+        };
+        this.ComboAlertState.Items.Add("All devices");
+        this.ComboAlertState.Items.Add("Any alert");
+        this.ComboAlertState.Items.Add("Disconnected");
+        this.ComboAlertState.Items.Add("Anomaly");
+        this.ComboAlertState.Items.Add("Healthy");
+        this.ComboAlertState.SelectedIndex = 0;
+
+        this.LabelResultCount = new Label
+        {
+            Font = Theme.Body,
+            ForeColor = Theme.TextMuted,
+            AutoSize = true,
+            Margin = new Padding(Theme.SpacingSm, 6, 0, 0),
+            Text = "0 device(s)"
+        };
+
+        filterBar.Controls.Add(this.TextSearch);
+        filterBar.Controls.Add(this.ComboCategory);
+        filterBar.Controls.Add(this.ComboAlertState);
+        filterBar.Controls.Add(this.LabelResultCount);
+
+        leftColumn.Controls.Add(filterBar, 0, 0);
+
+        this.ListDevices = new ListView
+        {
+            View = View.Details,
+            FullRowSelect = true,
+            HideSelection = false,
+            MultiSelect = false,
+            Dock = DockStyle.Fill,
+            Font = Theme.Body,
+            ShowItemToolTips = true
+        };
+        this.ListDevices.Columns.Add("Device", 220);
+        this.ListDevices.Columns.Add("MAC", 130);
+        this.ListDevices.Columns.Add("Category", 140);
+        this.ListDevices.Columns.Add("Last value", 110);
+        this.ListDevices.Columns.Add("Status", 110);
+        this.ListDevices.Columns.Add("Override", 90);
+
+        leftColumn.Controls.Add(this.ListDevices, 0, 1);
+
+        Label feedCaption = new Label
+        {
+            Text = "Live packet feed (newest first, critical packets in red)",
+            Font = Theme.BodyStrong,
+            ForeColor = Theme.Background,
+            Dock = DockStyle.Fill,
+            TextAlign = System.Drawing.ContentAlignment.BottomLeft
+        };
+        leftColumn.Controls.Add(feedCaption, 0, 2);
+
+        this.ListFeed = new ListView
+        {
+            View = View.Details,
+            FullRowSelect = true,
+            HideSelection = false,
+            MultiSelect = false,
+            Dock = DockStyle.Fill,
+            Font = Theme.Body
+        };
+        this.ListFeed.Columns.Add("Processed", 80);
+        this.ListFeed.Columns.Add("Lane", 75);
+        this.ListFeed.Columns.Add("Device", 220);
+        this.ListFeed.Columns.Add("Reading", 110);
+        this.ListFeed.Columns.Add("Wait ms", 70);
+        this.ListFeed.Columns.Add("Note", 220);
+
+        leftColumn.Controls.Add(this.ListFeed, 0, 3);
+
+        body.Controls.Add(leftColumn, 0, 0);
+
+        this.PanelRightColumn = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(Theme.SpacingSm),
+            BackColor = Theme.LightBackground
+        };
+
+        Label rightPlaceholder = new Label
+        {
+            Text = "Commands, timeline and suggestions load here.",
+            Font = Theme.Body,
+            ForeColor = Theme.TextMuted,
+            AutoSize = true
+        };
+        this.PanelRightColumn.Controls.Add(rightPlaceholder);
+
+        body.Controls.Add(this.PanelRightColumn, 1, 0);
+        root.Controls.Add(body, 0, 1);
+
+        this.Controls.Add(root);
+        this.Controls.Add(this.OfflinePanel);
+
+        this.PollingTimer.Tick += async (s, e) => await this.PollAsync();
+
+        this.SearchDebounceTimer.Tick += async (s, e) =>
+        {
+            this.SearchDebounceTimer.Stop();
+            await this.PollAsync();
+        };
+
+        this.TextSearch.TextChanged += (s, e) =>
+        {
+            this.SearchDebounceTimer.Stop();
+            this.SearchDebounceTimer.Start();
+        };
+
+        this.ComboCategory.SelectedIndexChanged += async (s, e) => await this.PollAsync();
+        this.ComboAlertState.SelectedIndexChanged += async (s, e) => await this.PollAsync();
+
+        this.Load += async (s, e) =>
+        {
+            if (this.IsActive)
+            {
+                await this.PollAsync();
+                this.PollingTimer.Start();
+            }
+        };
+
+        this.Disposed += (s, e) =>
+        {
+            this.PollingTimer.Stop();
+            this.SearchDebounceTimer.Stop();
+            this.ToolTipManager.Dispose();
+        };
+
+    }
+
+    #endregion
+
+    #region Methods
+
+    //------------------------------
+    // this method polls the stream endpoints once and skips the call when a previous poll is still running
+    private async Task PollAsync()
+    {
+
+        // this if statement stops overlapping polls when the api answers slower than the timer ticks
+        if (this.IsPolling)
+        {
+            this.RefreshRequested = true;
+            return;
+        }
+
+        this.IsPolling = true;
+        try
+        {
+            StreamStatusDto status = await this.ApiClient.GetStreamStatusAsync();
+            List<DeviceStreamDto> devices = await this.ApiClient.GetStreamDevicesAsync(this.SelectedCategory(), this.SelectedAlertFilter(), this.TextSearch.Text.Trim());
+            List<FeedEntryDto> feed = await this.ApiClient.GetStreamFeedAsync(this.LastFeedSequence, 100);
+
+            this.UpdateStatusStrip(status);
+            this.UpdateDeviceList(devices);
+            this.AppendFeed(feed);
+            this.OfflinePanel.Visible = false;
+        }
+        catch (Exception)
+        {
+            this.OfflinePanel.Visible = true;
+        }
+        finally
+        {
+            this.IsPolling = false;
+            // this if statement ensures a filter change during a poll is never lost
+            if (this.RefreshRequested)
+            {
+                this.RefreshRequested = false;
+                _ = this.PollAsync();
+            }
+        }
+
+    }
+
+    //------------------------------
+    // this method updates the status strip tiles with current stream statistics
+    private void UpdateStatusStrip(StreamStatusDto status)
+    {
+
+        this.LabelStandardQueue.Text = status.StandardQueueDepth.ToString();
+        this.LabelCriticalQueue.Text = status.CriticalQueueDepth.ToString();
+        this.LabelProcessed.Text = $"{status.StandardProcessed} / {status.CriticalProcessed}";
+        this.LabelLastCritical.Text = status.LastCriticalWaitMs.HasValue
+            ? $"{status.LastCriticalWaitMs.Value:0.0} ms"
+            : "-";
+
+        this.LabelActiveAlerts.Text = status.ActiveAlertCount.ToString();
+        this.LabelActiveAlerts.ForeColor = status.ActiveAlertCount > 0 ? Theme.Danger : Theme.TextPrimary;
+
+        this.LabelSuppressed.Text = status.SuppressedDuplicateAlerts.ToString();
+
+        bool isLive = status.LastPacketReceivedUtc.HasValue &&
+            (DateTime.UtcNow - status.LastPacketReceivedUtc.Value).TotalSeconds <= 10;
+
+        if (isLive)
+        {
+            this.LabelTraffic.Text = "live";
+            this.LabelTraffic.ForeColor = Theme.Success;
+            this.ToolTipManager.SetToolTip(this.LabelTraffic, string.Empty);
+        }
+        else
+        {
+            this.LabelTraffic.Text = "no traffic";
+            this.LabelTraffic.ForeColor = Theme.Warning;
+            this.ToolTipManager.SetToolTip(this.LabelTraffic, "Start SmartX.DeviceSimulator to stream live data");
+        }
+
+        this.LabelSimTime.Text = status.SimulatedUtc.ToString("HH:mm");
+
+    }
+
+    //------------------------------
+    // this method updates the device rows in place and only rebuilds the list when the filtered set changes
+    private void UpdateDeviceList(List<DeviceStreamDto> devices)
+    {
+
+        HashSet<string> incoming = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < devices.Count; i++)
+        {
+            incoming.Add(devices[i].MacAddress);
+        }
+
+        // this if statement compares the sets so a normal poll only edits cells and keeps scroll and selection
+        bool sameSet = incoming.SetEquals(this.DeviceRowsByMac.Keys);
+        string? selectedMac = this.ListDevices.SelectedItems.Count > 0 ? (string)this.ListDevices.SelectedItems[0].Tag! : null;
+
+        this.ListDevices.BeginUpdate();
+        try
+        {
+            if (!sameSet)
+            {
+                this.ListDevices.Items.Clear();
+                this.DeviceRowsByMac.Clear();
+            }
+
+            this.LatestDevicesByMac.Clear();
+            for (int i = 0; i < devices.Count; i++)
+            {
+                DeviceStreamDto device = devices[i];
+                this.LatestDevicesByMac[device.MacAddress] = device;
+
+                // this lookup finds the existing row by MAC in constant time
+                if (!this.DeviceRowsByMac.TryGetValue(device.MacAddress, out ListViewItem? row))
+                {
+                    row = new ListViewItem(new string[6]) { Tag = device.MacAddress };
+                    this.ListDevices.Items.Add(row);
+                    this.DeviceRowsByMac[device.MacAddress] = row;
+                }
+
+                FillDeviceRow(row, device);
+            }
+
+            // this if statement restores the operator's selection after a rebuild
+            if (!sameSet && selectedMac != null && this.DeviceRowsByMac.TryGetValue(selectedMac, out ListViewItem? selectedRow))
+            {
+                selectedRow.Selected = true;
+            }
+        }
+        finally
+        {
+            this.ListDevices.EndUpdate();
+        }
+
+        this.LabelResultCount.Text = $"{devices.Count} device(s)";
+
+    }
+
+    //------------------------------
+    // this method prepends new feed entries to the packet feed list and trims old entries
+    private void AppendFeed(List<FeedEntryDto> feed)
+    {
+
+        if (feed == null || feed.Count == 0)
+        {
+            return;
+        }
+
+        this.ListFeed.BeginUpdate();
+        try
+        {
+            for (int i = 0; i < feed.Count; i++)
+            {
+                FeedEntryDto entry = feed[i];
+                if (entry.Sequence > this.LastFeedSequence)
+                {
+                    this.LastFeedSequence = entry.Sequence;
+                }
+
+                string processedTime = entry.ProcessedUtc.ToLocalTime().ToString("HH:mm:ss");
+                string lane = string.Equals(entry.Lane, "Critical", StringComparison.OrdinalIgnoreCase) ? "CRITICAL" : "standard";
+
+                string reading;
+                if (this.LatestDevicesByMac.TryGetValue(entry.MacAddress, out DeviceStreamDto? dev))
+                {
+                    reading = DisplayFormat.Reading(dev.ValueKind, entry.Unit, entry.Value);
+                }
+                else if ((entry.Unit ?? string.Empty).Contains('/'))
+                {
+                    reading = DisplayFormat.StateText(entry.Unit, entry.Value);
+                }
+                else
+                {
+                    reading = $"{entry.Value:0.0} {entry.Unit}".Trim();
+                }
+
+                string wait = $"{entry.WaitMs:0.0}";
+                string note = entry.AnomalyReason ?? string.Empty;
+
+                ListViewItem item = new ListViewItem(new string[]
+                {
+                    processedTime,
+                    lane,
+                    entry.DisplayName,
+                    reading,
+                    wait,
+                    note
+                });
+
+                if (string.Equals(lane, "CRITICAL", StringComparison.OrdinalIgnoreCase))
+                {
+                    item.ForeColor = Theme.Danger;
+                    item.Font = Theme.BodyStrong;
+                }
+
+                this.ListFeed.Items.Insert(0, item);
+            }
+
+            while (this.ListFeed.Items.Count > 150)
+            {
+                this.ListFeed.Items.RemoveAt(this.ListFeed.Items.Count - 1);
+            }
+        }
+        finally
+        {
+            this.ListFeed.EndUpdate();
+        }
+
+    }
+
+    //------------------------------
+    // this method starts polling when the command stream view becomes active
+    public void OnActivated()
+    {
+
+        this.IsActive = true;
+        if (this.IsHandleCreated)
+        {
+            this.PollingTimer.Start();
+            _ = this.PollAsync();
+        }
+
+    }
+
+    //------------------------------
+    // this method stops polling while the command stream view is hidden
+    public void OnDeactivated()
+    {
+
+        this.IsActive = false;
+        this.PollingTimer.Stop();
+        this.SearchDebounceTimer.Stop();
+
+    }
+
+    #endregion
+
+    #region Helpers
+
+    //------------------------------
+    // this helper method builds a small caption and value tile for the status strip
+    // returns the value label so the poll can update it
+    private static Label AddStatTile(FlowLayoutPanel strip, string caption)
+    {
+
+        Panel tile = new Panel
+        {
+            Size = new System.Drawing.Size(124, 56),
+            BackColor = Theme.SurfaceRaised,
+            Margin = new Padding(0, 0, Theme.SpacingSm, 0),
+            Padding = new Padding(Theme.SpacingSm, 6, Theme.SpacingSm, 6)
+        };
+
+        Label labelCaption = new Label
+        {
+            Text = caption,
+            Font = Theme.Caption,
+            ForeColor = Theme.TextMuted,
+            Dock = DockStyle.Top,
+            AutoSize = true
+        };
+
+        Label labelValue = new Label
+        {
+            Text = "-",
+            Font = Theme.Heading3,
+            ForeColor = Theme.TextPrimary,
+            Dock = DockStyle.Bottom,
+            AutoSize = true
+        };
+
+        tile.Controls.Add(labelCaption);
+        tile.Controls.Add(labelValue);
+        strip.Controls.Add(tile);
+
+        return labelValue;
+
+    }
+
+    //------------------------------
+    // this helper method fills the cells of a device row
+    private static void FillDeviceRow(ListViewItem row, DeviceStreamDto device)
+    {
+
+        string name = device.DisplayName;
+        string mac = device.MacAddress;
+        string category = DisplayFormat.Category(device.Category);
+        string reading = DisplayFormat.Reading(device.ValueKind, device.Unit, device.LastValue);
+
+        string statusText;
+        Color statusBack;
+        string? tooltipText = null;
+
+        if (device.HasDisconnectAlert)
+        {
+            statusText = "Offline";
+            statusBack = Color.FromArgb(254, 226, 226);
+        }
+        else if (device.HasAnomalyAlert)
+        {
+            statusText = "Out of range";
+            statusBack = Color.FromArgb(254, 243, 199);
+            tooltipText = device.LastAnomalyReason;
+        }
+        else if (!device.LastSeenUtc.HasValue)
+        {
+            statusText = "Never reported";
+            statusBack = SystemColors.Window;
+        }
+        else
+        {
+            statusText = "OK";
+            statusBack = SystemColors.Window;
+        }
+
+        string overrideText = device.IsActuator
+            ? DisplayFormat.StateText(device.Unit, device.OverrideState)
+            : "-";
+
+        row.UseItemStyleForSubItems = false;
+        row.SubItems[0].Text = name;
+        row.SubItems[1].Text = mac;
+        row.SubItems[2].Text = category;
+        row.SubItems[3].Text = reading;
+        row.SubItems[4].Text = statusText;
+        row.SubItems[4].BackColor = statusBack;
+        row.SubItems[5].Text = overrideText;
+
+        if (tooltipText != null)
+        {
+            row.ToolTipText = tooltipText;
+        }
+        else
+        {
+            row.ToolTipText = string.Empty;
+        }
+
+    }
+
+    //------------------------------
+    // this helper method extracts the selected category filter enum value
+    // returns null when All categories is selected
+    private int? SelectedCategory()
+    {
+
+        int idx = this.ComboCategory.SelectedIndex;
+        if (idx <= 0)
+        {
+            return null;
+        }
+
+        Array values = Enum.GetValues(typeof(SensorCategory));
+        if (idx - 1 < values.Length)
+        {
+            return (int)values.GetValue(idx - 1)!;
+        }
+
+        return null;
+
+    }
+
+    //------------------------------
+    // this helper method maps the alert dropdown selection to the API filter keyword
+    // returns null for All devices or the keyword
+    private string? SelectedAlertFilter()
+    {
+
+        switch (this.ComboAlertState.SelectedIndex)
+        {
+            case 1:
+                return "any";
+
+            case 2:
+                return "disconnected";
+
+            case 3:
+                return "anomaly";
+
+            case 4:
+                return "healthy";
+
+            default:
+                return null;
+        }
+
+    }
+
+    #endregion
+}
+//------------------------------EOF------------------------------\\

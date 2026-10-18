@@ -192,6 +192,75 @@ public class SmartXApiClient
     }
 
     //------------------------------
+    // this method fetches live devices from the stream endpoint with optional filters
+    // returns a list of DeviceStreamDto objects
+    public async Task<List<DeviceStreamDto>> GetStreamDevicesAsync(int? category, string? alertFilter, string? query, CancellationToken ct = default)
+    {
+
+        List<string> queryParams = new List<string>();
+        if (category.HasValue)
+        {
+            queryParams.Add($"category={category.Value}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(alertFilter))
+        {
+            queryParams.Add($"alert={Uri.EscapeDataString(alertFilter.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            queryParams.Add($"q={Uri.EscapeDataString(query.Trim())}");
+        }
+
+        string uri = queryParams.Count > 0
+            ? $"/api/stream/devices?{string.Join("&", queryParams)}"
+            : "/api/stream/devices";
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync(uri, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            List<DeviceStreamDto>? result = await response.Content.ReadFromJsonAsync<List<DeviceStreamDto>>(cancellationToken: reqCt);
+            return result ?? new List<DeviceStreamDto>();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method fetches the ingestion queue and alert counters
+    // returns the StreamStatusDto
+    public async Task<StreamStatusDto> GetStreamStatusAsync(CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync("/api/stream/status", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            StreamStatusDto? result = await response.Content.ReadFromJsonAsync<StreamStatusDto>(cancellationToken: reqCt);
+            return result ?? new StreamStatusDto();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method fetches processed packets newer than a sequence number
+    // returns a list of FeedEntryDto objects oldest first
+    public async Task<List<FeedEntryDto>> GetStreamFeedAsync(long afterSequence, int take, CancellationToken ct = default)
+    {
+
+        string uri = $"/api/stream/feed?after={afterSequence}&take={take}";
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync(uri, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            List<FeedEntryDto>? result = await response.Content.ReadFromJsonAsync<List<FeedEntryDto>>(cancellationToken: reqCt);
+            return result ?? new List<FeedEntryDto>();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
     // this helper method executes an HTTP action with a per-request cancellation timeout
     // returns the operation result task
     private static async Task<T> ExecuteWithTimeoutAsync<T>(Func<CancellationToken, Task<T>> action, int timeoutSeconds, bool isUpload, CancellationToken callerCt)
