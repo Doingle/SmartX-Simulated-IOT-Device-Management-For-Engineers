@@ -411,21 +411,21 @@ Classes: RingBuffer.cs Methods: Add(T item), GetEnumerator() Lines: 70 - 81, 97 
 MicrosoftTeam (2026d). Configuration in ASP.NET Core. [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/aspnet/core/fundamentals/configuration/?view=aspnetcore-10.0 [Accessed 17 Oct. 2026].
 
 Used for: configurable listen url, connection string, ingestion options and humidity thresholds read from appsettings with environment variable overrides
-Classes: Program.cs, IngestionOptions.cs, AnomalyDetector.cs Lines: TBC
+Classes: Program.cs, IngestionOptions.cs, AnomalyDetector.cs
 
 ---
 
 MicrosoftTeam (2026e). Console.KeyAvailable property (System). [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/api/system.console.keyavailable?view=net-10.0 [Accessed 18 Oct. 2026].
 
 Used for: non blocking keyboard triggers in the device simulator console used to simulate critical spikes, bursts, disconnects and humidity errors
-Classes: SimulatorRunner.cs Methods: ReadKeys Lines: TBC
+Classes: SimulatorRunner.cs Methods: ReadKeys
 
 ---
 
 MicrosoftTeam (2026f). Dictionary<TKey,TValue> class (System.Collections.Generic). [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.dictionary-2?view=net-10.0 [Accessed 17 Oct. 2026].
 
 Used for: live device registry keyed by MAC address for constant time lookup of every incoming packet
-Classes: DeviceRegistry.cs, TelemetryEndpoints.cs Methods: TryRead, NormaliseMac, POST /api/telemetry Lines: TBC
+Classes: DeviceRegistry.cs, TelemetryEndpoints.cs Methods: TryRead, NormaliseMac, POST /api/telemetry
 
 ---
 
@@ -439,7 +439,7 @@ Classes: AlertStateTracker.cs Methods: TryRaise Lines: 56 - 75
 MicrosoftTeam (2026h). Make HTTP requests with the HttpClient class. [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/fundamentals/networking/http/httpclient [Accessed 18 Oct. 2026].
 
 Used for: device simulator posting telemetry to the API over http the way a device would, and polling operator overrides before each tick
-Classes: GatewayApiClient.cs Methods: PostTelemetryAsync, GetOverridesAsync Lines: 73 - 87, TBC
+Classes: GatewayApiClient.cs Methods: PostTelemetryAsync, GetOverridesAsync Lines: 73 - 87
 
 ---
 
@@ -460,7 +460,7 @@ Classes: IngestionQueue.cs Methods: EnqueueStandard, TryDequeue Lines: TBC, 101 
 MicrosoftTeam (2026k). SemaphoreSlim class (System.Threading). [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/api/system.threading.semaphoreslim?view=net-10.0 [Accessed 17 Oct. 2026].
 
 Used for: signalling the background ingestion worker when packets are queued, and serialising override commands so the undo stack and device states never disagree
-Classes: IngestionQueue.cs, CommandService.cs Methods: WaitForItemAsync, IssueAsync, UndoAsync Lines: TBC
+Classes: IngestionQueue.cs, CommandService.cs Methods: WaitForItemAsync, IssueAsync, UndoAsync
 
 ---
 
@@ -474,35 +474,28 @@ Classes: SensorTimeline.cs Methods: Record, GetAfter Lines: TBC, 64 - 100
 MicrosoftTeam (2026m). Stack<T> class (System.Collections.Generic). [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.stack-1?view=net-10.0 [Accessed 17 Oct. 2026].
 
 Used for: history of manual override commands where undo always reverses the newest command first
-Classes: CommandHistory.cs, CommandService.cs Methods: TryPop, UndoAsync Lines: 74 - 92, TBC
+Classes: CommandHistory.cs, CommandService.cs Methods: TryPop, UndoAsync Lines: 74 - 92
 
 ---
 
 MicrosoftTeam (2026n). TableLayoutPanel class (System.Windows.Forms). [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.tablelayoutpanel?view=windowsdesktop-10.0 [Accessed 19 Oct. 2026].
 
 Used for: resizable command stream page layout, status strip tiles and suggested action rows that scale from the default window size to fullscreen
-Classes: CommandStreamView.cs, SuggestedActionsControl.cs, CommandPanelControl.cs Lines: TBC
+Classes: CommandStreamView.cs, SuggestedActionsControl.cs, CommandPanelControl.cs
 
 ---
 
 MicrosoftTeam (2026o). Timer class (System.Windows.Forms). [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/dotnet/api/system.windows.forms.timer?view=windowsdesktop-10.0 [Accessed 19 Oct. 2026].
 
 Used for: guarded polling of the stream endpoints that skips overlapping calls and pauses while a pillar is hidden
-Classes: CommandStreamView.cs, TelemetryDashboardView.cs Methods: PollAsync, PollTelemetryDataAsync, OnActivated, OnDeactivated Lines: TBC
+Classes: CommandStreamView.cs, TelemetryDashboardView.cs Methods: PollAsync, PollTelemetryDataAsync, OnActivated, OnDeactivated
 
 ---
 
 MicrosoftTeam (2026p). Transactions. [online] MicrosoftLearn. Available at: https://learn.microsoft.com/en-us/ef/core/saving/transactions [Accessed 18 Oct. 2026].
 
 Used for: saving override commands and sensor override states together so a command and its undo are never half applied
-Classes: CommandService.cs Methods: IssueAsync, UndoAsync Lines: TBC
-
----
-
-OpenAI (2025). ChatGPT. [online] ChatGPT. Available at: https://chatgpt.com/ [Accessed 11 Sept. 2026].
-
-Used for: SmartX.Api, ISumulationClock.cs, SimulationClock.cs Lines 23 – 35, SeedNarrative.cs Lines 38 – 150, TelemetrySeederService.cs Lines 52 – 72, SensorEndpoint.cs
-Used for: 
+Classes: CommandService.cs Methods: IssueAsync, UndoAsync
 
 ---
 
