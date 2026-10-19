@@ -516,7 +516,7 @@ Classes: SeedNarrative.cs, SimulationClock.cs Methods: SeedNarrative.GenerateTic
 FlipperBizkut (2015). Compare very large lists of database objects in c#. [online] Stack Overflow. Available at: https://stackoverflow.com/questions/32595625/compare-very-large-lists-of-database-objects-in-c-sharp [Accessed 19 Oct. 2026].
 
 Used for: support and confidence scoring of learned operator patterns, confidence is how often an action followed a trigger divided by how often the trigger occurred
-Classes: PatternAnalyser.cs, InsightsEngine.cs Methods: Suggest, BuildInsights Lines: TBC
+Classes: PatternAnalyser.cs, InsightsEngine.cs Methods: Suggest, BuildInsights
 
 ---
 
