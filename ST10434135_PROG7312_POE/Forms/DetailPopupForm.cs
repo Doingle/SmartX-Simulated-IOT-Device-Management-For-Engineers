@@ -157,7 +157,8 @@ public class DetailPopupForm : Form
             this.TextConnectionStatus.ForeColor = Theme.Danger;
         }
 
-        this.TextBatchId.Text = reading.BatchId.ToString();
+        // this keeps the batch row readable for timeline points which do not carry a batch id
+        this.TextBatchId.Text = reading.BatchId == Guid.Empty ? "-" : reading.BatchId.ToString();
 
         if (reading.IsAnomaly && !string.IsNullOrEmpty(reading.AnomalyReason))
         {

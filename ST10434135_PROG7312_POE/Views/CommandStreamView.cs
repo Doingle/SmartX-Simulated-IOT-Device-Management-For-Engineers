@@ -13,6 +13,18 @@ public class CommandStreamView : UserControl, IActivatableView
 {
     #region Fields
 
+    // captions and reasons colour on white
+    private static readonly Color BodyText = Color.FromArgb(71, 85, 105);
+
+    // disconnected and high alert row colour
+    private static readonly Color RowOffline = Color.FromArgb(254, 226, 226);
+
+    // out of range and medium alert row colour
+    private static readonly Color RowAnomaly = Color.FromArgb(254, 243, 199);
+
+    // operator override active row colour
+    private static readonly Color RowOverride = Color.FromArgb(219, 234, 254);
+
     private readonly SmartXApiClient ApiClient;
     private readonly System.Windows.Forms.Timer PollingTimer;
     private readonly System.Windows.Forms.Timer SearchDebounceTimer;
@@ -32,6 +44,7 @@ public class CommandStreamView : UserControl, IActivatableView
     private readonly Label LabelTraffic;
     private readonly Label LabelSimTime;
     private readonly ToolTip ToolTipManager;
+    private readonly ToolTip StatusToolTip;
     private readonly Dictionary<string, ListViewItem> DeviceRowsByMac = new Dictionary<string, ListViewItem>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DeviceStreamDto> LatestDevicesByMac = new Dictionary<string, DeviceStreamDto>(StringComparer.OrdinalIgnoreCase);
     private long LastFeedSequence;
@@ -56,6 +69,7 @@ public class CommandStreamView : UserControl, IActivatableView
 
         this.ApiClient = apiClient;
         this.ToolTipManager = new ToolTip();
+        this.StatusToolTip = new ToolTip();
 
         this.AutoScaleMode = AutoScaleMode.Dpi;
         this.Dock = DockStyle.Fill;
@@ -105,23 +119,28 @@ public class CommandStreamView : UserControl, IActivatableView
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 72F));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        FlowLayoutPanel statusStrip = new FlowLayoutPanel
+        TableLayoutPanel statusStrip = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             BackColor = Theme.Surface,
-            Padding = new Padding(Theme.SpacingSm, 8, Theme.SpacingSm, 8),
-            WrapContents = false,
-            AutoScroll = true
+            Padding = new Padding(Theme.SpacingSm, Theme.SpacingXs, Theme.SpacingSm, Theme.SpacingXs),
+            ColumnCount = 8,
+            RowCount = 1
         };
+        for (int i = 0; i < 8; i++)
+        {
+            statusStrip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 12.5F));
+        }
+        statusStrip.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-        this.LabelStandardQueue = AddStatTile(statusStrip, "Standard queue");
-        this.LabelCriticalQueue = AddStatTile(statusStrip, "Critical queue");
-        this.LabelProcessed = AddStatTile(statusStrip, "Processed");
-        this.LabelLastCritical = AddStatTile(statusStrip, "Last critical wait");
-        this.LabelActiveAlerts = AddStatTile(statusStrip, "Active alerts");
-        this.LabelSuppressed = AddStatTile(statusStrip, "Duplicates suppressed");
-        this.LabelTraffic = AddStatTile(statusStrip, "Device traffic");
-        this.LabelSimTime = AddStatTile(statusStrip, "Simulated time");
+        this.LabelStandardQueue = this.AddStatTile(statusStrip, 0, "Standard queue");
+        this.LabelCriticalQueue = this.AddStatTile(statusStrip, 1, "Critical queue");
+        this.LabelProcessed = this.AddStatTile(statusStrip, 2, "Processed");
+        this.LabelLastCritical = this.AddStatTile(statusStrip, 3, "Last critical wait");
+        this.LabelActiveAlerts = this.AddStatTile(statusStrip, 4, "Active alerts");
+        this.LabelSuppressed = this.AddStatTile(statusStrip, 5, "Duplicates suppressed");
+        this.LabelTraffic = this.AddStatTile(statusStrip, 6, "Device traffic");
+        this.LabelSimTime = this.AddStatTile(statusStrip, 7, "Simulated time");
 
         root.Controls.Add(statusStrip, 0, 0);
 
@@ -132,8 +151,8 @@ public class CommandStreamView : UserControl, IActivatableView
             RowCount = 1,
             Padding = new Padding(Theme.SpacingSm)
         };
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60F));
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40F));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55F));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45F));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         TableLayoutPanel leftColumn = new TableLayoutPanel
@@ -148,26 +167,34 @@ public class CommandStreamView : UserControl, IActivatableView
         leftColumn.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
         leftColumn.RowStyles.Add(new RowStyle(SizeType.Percent, 45F));
 
-        FlowLayoutPanel filterBar = new FlowLayoutPanel
+        TableLayoutPanel filterBar = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
+            ColumnCount = 4,
+            RowCount = 1,
             BackColor = Theme.LightBackground,
-            Padding = new Padding(0, 6, 0, 6),
-            WrapContents = false
+            Padding = new Padding(0, 6, 0, 6)
         };
+        filterBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        filterBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160F));
+        filterBar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140F));
+        filterBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        filterBar.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         this.TextSearch = new TextBox
         {
-            Width = 260,
+            Dock = DockStyle.Fill,
             PlaceholderText = "Search name, MAC or location",
-            Font = Theme.Body
+            Font = Theme.Body,
+            Margin = new Padding(0, 0, Theme.SpacingSm, 0)
         };
 
         this.ComboCategory = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = Theme.Body,
-            Width = 160
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, Theme.SpacingSm, 0)
         };
         this.ComboCategory.Items.Add("All categories");
         Array categories = Enum.GetValues(typeof(SensorCategory));
@@ -181,7 +208,8 @@ public class CommandStreamView : UserControl, IActivatableView
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Font = Theme.Body,
-            Width = 140
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, Theme.SpacingSm, 0)
         };
         this.ComboAlertState.Items.Add("All devices");
         this.ComboAlertState.Items.Add("Any alert");
@@ -192,17 +220,17 @@ public class CommandStreamView : UserControl, IActivatableView
 
         this.LabelResultCount = new Label
         {
-            Font = Theme.Body,
-            ForeColor = Theme.TextMuted,
+            Font = Theme.Caption,
+            ForeColor = BodyText,
             AutoSize = true,
-            Margin = new Padding(Theme.SpacingSm, 6, 0, 0),
-            Text = "0 device(s)"
+            Anchor = AnchorStyles.Left,
+            Text = "0 devices"
         };
 
-        filterBar.Controls.Add(this.TextSearch);
-        filterBar.Controls.Add(this.ComboCategory);
-        filterBar.Controls.Add(this.ComboAlertState);
-        filterBar.Controls.Add(this.LabelResultCount);
+        filterBar.Controls.Add(this.TextSearch, 0, 0);
+        filterBar.Controls.Add(this.ComboCategory, 1, 0);
+        filterBar.Controls.Add(this.ComboAlertState, 2, 0);
+        filterBar.Controls.Add(this.LabelResultCount, 3, 0);
 
         leftColumn.Controls.Add(filterBar, 0, 0);
 
@@ -216,12 +244,14 @@ public class CommandStreamView : UserControl, IActivatableView
             Font = Theme.Body,
             ShowItemToolTips = true
         };
-        this.ListDevices.Columns.Add("Device", 220);
-        this.ListDevices.Columns.Add("MAC", 130);
-        this.ListDevices.Columns.Add("Category", 140);
-        this.ListDevices.Columns.Add("Last value", 110);
-        this.ListDevices.Columns.Add("Status", 110);
-        this.ListDevices.Columns.Add("Override", 90);
+
+        // the status must always be visible without scrolling sideways
+        this.ListDevices.Columns.Add("Device", 170);
+        this.ListDevices.Columns.Add("Status", 95);
+        this.ListDevices.Columns.Add("Last value", 100);
+        this.ListDevices.Columns.Add("Override", 80);
+        this.ListDevices.Columns.Add("MAC", 125);
+        ListViewLayout.AttachAutoFit(this.ListDevices, new int[] { 170, 95, 100, 80, 125 }, new double[] { 3, 0, 1, 0, 0 });
 
         leftColumn.Controls.Add(this.ListDevices, 0, 1);
 
@@ -242,14 +272,16 @@ public class CommandStreamView : UserControl, IActivatableView
             HideSelection = false,
             MultiSelect = false,
             Dock = DockStyle.Fill,
-            Font = Theme.Body
+            Font = Theme.Body,
+            ShowItemToolTips = true
         };
-        this.ListFeed.Columns.Add("Processed", 80);
+        this.ListFeed.Columns.Add("Processed", 70);
         this.ListFeed.Columns.Add("Lane", 75);
-        this.ListFeed.Columns.Add("Device", 220);
-        this.ListFeed.Columns.Add("Reading", 110);
-        this.ListFeed.Columns.Add("Wait ms", 70);
-        this.ListFeed.Columns.Add("Note", 220);
+        this.ListFeed.Columns.Add("Device", 170);
+        this.ListFeed.Columns.Add("Reading", 95);
+        this.ListFeed.Columns.Add("Wait ms", 60);
+        this.ListFeed.Columns.Add("Note", 90);
+        ListViewLayout.AttachAutoFit(this.ListFeed, new int[] { 70, 75, 170, 95, 60, 90 }, new double[] { 0, 0, 1, 0, 0, 2 });
 
         leftColumn.Controls.Add(this.ListFeed, 0, 3);
 
@@ -258,10 +290,11 @@ public class CommandStreamView : UserControl, IActivatableView
         this.PanelRightColumn = new Panel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(Theme.SpacingSm),
+            Padding = new Padding(Theme.SpacingSm, 0, Theme.SpacingSm, Theme.SpacingSm),
             BackColor = Theme.LightBackground
         };
 
+        // the command panel has a fixed height so the history list can never collapse again, and the suggestions and the chart share whatever height is left
         TableLayoutPanel rightLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -269,9 +302,9 @@ public class CommandStreamView : UserControl, IActivatableView
             RowCount = 3
         };
         rightLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 38F));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 30F));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 32F));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 55F));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 252F));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 45F));
 
         this.Suggestions = new SuggestedActionsControl { Dock = DockStyle.Fill };
         this.CommandPanel = new CommandPanelControl { Dock = DockStyle.Fill };
@@ -325,7 +358,7 @@ public class CommandStreamView : UserControl, IActivatableView
             if (this.LatestDevicesByMac.TryGetValue(mac, out DeviceStreamDto? device) && device != null)
             {
                 this.CommandPanel.SetDevice(device);
-                this.Timeline.ShowSensor(device.SensorId, device.DisplayName, device.Unit);
+                this.Timeline.ShowSensor(device);
                 _ = this.Timeline.RefreshAsync(this.ApiClient);
             }
         };
@@ -353,6 +386,7 @@ public class CommandStreamView : UserControl, IActivatableView
             this.SearchDebounceTimer.Stop();
             this.SearchLogTimer.Stop();
             this.ToolTipManager.Dispose();
+            this.StatusToolTip.Dispose();
         };
 
     }
@@ -393,6 +427,7 @@ public class CommandStreamView : UserControl, IActivatableView
             if (this.SelectedMac != null && this.LatestDevicesByMac.TryGetValue(this.SelectedMac, out DeviceStreamDto? selected))
             {
                 this.CommandPanel.SetDevice(selected);
+                this.Timeline.UpdateDevice(selected);
             }
 
             await this.Timeline.RefreshAsync(this.ApiClient);
@@ -544,8 +579,13 @@ public class CommandStreamView : UserControl, IActivatableView
     private void UpdateStatusStrip(StreamStatusDto status)
     {
 
+        // the strip should show where to look before anything is read
         this.LabelStandardQueue.Text = status.StandardQueueDepth.ToString();
+        this.LabelStandardQueue.ForeColor = status.StandardQueueDepth > 50 ? Theme.Warning : Theme.TextPrimary;
+
         this.LabelCriticalQueue.Text = status.CriticalQueueDepth.ToString();
+        this.LabelCriticalQueue.ForeColor = status.CriticalQueueDepth > 0 ? Theme.Danger : Theme.TextPrimary;
+
         this.LabelProcessed.Text = $"{status.StandardProcessed} / {status.CriticalProcessed}";
         this.LabelLastCritical.Text = status.LastCriticalWaitMs.HasValue
             ? $"{status.LastCriticalWaitMs.Value:0.0} ms"
@@ -555,6 +595,7 @@ public class CommandStreamView : UserControl, IActivatableView
         this.LabelActiveAlerts.ForeColor = status.ActiveAlertCount > 0 ? Theme.Danger : Theme.TextPrimary;
 
         this.LabelSuppressed.Text = status.SuppressedDuplicateAlerts.ToString();
+        this.LabelSuppressed.ForeColor = status.SuppressedDuplicateAlerts == 0 ? Theme.TextMuted : Theme.TextPrimary;
 
         bool isLive = status.LastPacketReceivedUtc.HasValue &&
             (DateTime.UtcNow - status.LastPacketReceivedUtc.Value).TotalSeconds <= 10;
@@ -609,7 +650,7 @@ public class CommandStreamView : UserControl, IActivatableView
                 // this lookup finds the existing row by MAC in constant time
                 if (!this.DeviceRowsByMac.TryGetValue(device.MacAddress, out ListViewItem? row))
                 {
-                    row = new ListViewItem(new string[6]) { Tag = device.MacAddress };
+                    row = new ListViewItem(new string[5]) { Tag = device.MacAddress };
                     this.ListDevices.Items.Add(row);
                     this.DeviceRowsByMac[device.MacAddress] = row;
                 }
@@ -628,7 +669,7 @@ public class CommandStreamView : UserControl, IActivatableView
             this.ListDevices.EndUpdate();
         }
 
-        this.LabelResultCount.Text = $"{devices.Count} device(s)";
+        this.LabelResultCount.Text = devices.Count == 1 ? "1 device" : $"{devices.Count} devices";
 
     }
 
@@ -683,6 +724,11 @@ public class CommandStreamView : UserControl, IActivatableView
                     note
                 });
 
+                if (!string.IsNullOrEmpty(entry.AnomalyReason))
+                {
+                    item.ToolTipText = entry.AnomalyReason;
+                }
+
                 if (string.Equals(lane, "CRITICAL", StringComparison.OrdinalIgnoreCase))
                 {
                     item.ForeColor = Theme.Danger;
@@ -726,6 +772,7 @@ public class CommandStreamView : UserControl, IActivatableView
         this.IsActive = false;
         this.PollingTimer.Stop();
         this.SearchDebounceTimer.Stop();
+        this.Timeline.HidePopup();
 
     }
 
@@ -736,15 +783,14 @@ public class CommandStreamView : UserControl, IActivatableView
     //------------------------------
     // this helper method builds a small caption and value tile for the status strip
     // returns the value label so the poll can update it
-    private static Label AddStatTile(FlowLayoutPanel strip, string caption)
+    private Label AddStatTile(TableLayoutPanel strip, int col, string caption)
     {
 
         Panel tile = new Panel
         {
-            Size = new System.Drawing.Size(124, 56),
-            BackColor = Theme.SurfaceRaised,
-            Margin = new Padding(0, 0, Theme.SpacingSm, 0),
-            Padding = new Padding(Theme.SpacingSm, 6, Theme.SpacingSm, 6)
+            Dock = DockStyle.Fill,
+            Margin = new Padding(Theme.SpacingXs),
+            BackColor = Theme.SurfaceRaised
         };
 
         Label labelCaption = new Label
@@ -753,21 +799,24 @@ public class CommandStreamView : UserControl, IActivatableView
             Font = Theme.Caption,
             ForeColor = Theme.TextMuted,
             Dock = DockStyle.Top,
-            AutoSize = true
+            Height = 20,
+            AutoEllipsis = true
         };
+        this.StatusToolTip.SetToolTip(labelCaption, caption);
 
         Label labelValue = new Label
         {
             Text = "-",
             Font = Theme.Heading3,
             ForeColor = Theme.TextPrimary,
-            Dock = DockStyle.Bottom,
-            AutoSize = true
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true
         };
 
-        tile.Controls.Add(labelCaption);
         tile.Controls.Add(labelValue);
-        strip.Controls.Add(tile);
+        tile.Controls.Add(labelCaption);
+        strip.Controls.Add(tile, col, 0);
 
         return labelValue;
 
@@ -780,8 +829,10 @@ public class CommandStreamView : UserControl, IActivatableView
 
         string name = device.DisplayName;
         string mac = device.MacAddress;
-        string category = DisplayFormat.Category(device.Category);
         string reading = DisplayFormat.Reading(device.ValueKind, device.Unit, device.LastValue);
+        string overrideText = device.IsActuator
+            ? DisplayFormat.StateText(device.Unit, device.OverrideState)
+            : "-";
 
         string statusText;
         Color statusBack;
@@ -790,13 +841,18 @@ public class CommandStreamView : UserControl, IActivatableView
         if (device.HasDisconnectAlert)
         {
             statusText = "Offline";
-            statusBack = Color.FromArgb(254, 226, 226);
+            statusBack = RowOffline;
         }
         else if (device.HasAnomalyAlert)
         {
             statusText = "Out of range";
-            statusBack = Color.FromArgb(254, 243, 199);
+            statusBack = RowAnomaly;
             tooltipText = device.LastAnomalyReason;
+        }
+        else if (device.IsActuator && device.OverrideState.HasValue)
+        {
+            statusText = "Overridden";
+            statusBack = RowOverride;
         }
         else if (!device.LastSeenUtc.HasValue)
         {
@@ -809,18 +865,13 @@ public class CommandStreamView : UserControl, IActivatableView
             statusBack = SystemColors.Window;
         }
 
-        string overrideText = device.IsActuator
-            ? DisplayFormat.StateText(device.Unit, device.OverrideState)
-            : "-";
-
-        row.UseItemStyleForSubItems = false;
+        row.UseItemStyleForSubItems = true;
+        row.BackColor = statusBack;
         row.SubItems[0].Text = name;
-        row.SubItems[1].Text = mac;
-        row.SubItems[2].Text = category;
-        row.SubItems[3].Text = reading;
-        row.SubItems[4].Text = statusText;
-        row.SubItems[4].BackColor = statusBack;
-        row.SubItems[5].Text = overrideText;
+        row.SubItems[1].Text = statusText;
+        row.SubItems[2].Text = reading;
+        row.SubItems[3].Text = overrideText;
+        row.SubItems[4].Text = mac;
 
         if (tooltipText != null)
         {
@@ -828,7 +879,7 @@ public class CommandStreamView : UserControl, IActivatableView
         }
         else
         {
-            row.ToolTipText = string.Empty;
+            row.ToolTipText = $"{DisplayFormat.Category(device.Category)} at {device.LocationPath}";
         }
 
     }

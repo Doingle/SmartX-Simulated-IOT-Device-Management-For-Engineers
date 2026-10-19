@@ -4,7 +4,6 @@ using System.Text;
 using SmartX.Interface.Contracts;
 using SmartX.Interface.Theme;
 using Color = System.Drawing.Color;
-using Font = System.Drawing.Font;
 using Label = System.Windows.Forms.Label;
 
 /// <summary>
@@ -14,12 +13,24 @@ public class SuggestedActionsControl : UserControl
 {
     #region Fields
 
+    // section headers on the light background
+    private static readonly Color SectionText = Color.FromArgb(51, 65, 85);
+
+    // captions and reasons on white
+    private static readonly Color BodyText = Color.FromArgb(71, 85, 105);
+
+    // disconnected and high alert row colour
+    private static readonly Color RowOffline = Color.FromArgb(254, 226, 226);
+
+    // out of range and medium alert row colour
+    private static readonly Color RowAnomaly = Color.FromArgb(254, 243, 199);
+
     private readonly TableLayoutPanel TableLayout;
     private readonly Label LabelSuggestionsTitle;
-    private readonly FlowLayoutPanel FlowSuggestions;
-    private readonly Label LabelEmptySuggestions;
+    private readonly FlowLayoutPanel SuggestionList;
     private readonly Label LabelInsightsTitle;
     private readonly ListView ListInsights;
+    private readonly ToolTip RowToolTip;
     private string LastSignature = string.Empty;
 
     #endregion
@@ -37,53 +48,48 @@ public class SuggestedActionsControl : UserControl
     public SuggestedActionsControl()
     {
 
+        this.RowToolTip = new ToolTip();
+
         this.TableLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
+            BackColor = Theme.LightBackground,
             ColumnCount = 1,
             RowCount = 4
         };
         this.TableLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        this.TableLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-        this.TableLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 60F));
-        this.TableLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24F));
-        this.TableLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 40F));
+        this.TableLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
+        this.TableLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 58F));
+        this.TableLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
+        this.TableLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 42F));
 
         this.LabelSuggestionsTitle = new Label
         {
-            Text = "Suggested Actions",
-            Font = Theme.Heading3,
+            Text = "SUGGESTED ACTIONS",
+            Font = Theme.BodyStrong,
+            ForeColor = SectionText,
             Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft
+            TextAlign = ContentAlignment.BottomLeft
         };
 
-        this.FlowSuggestions = new FlowLayoutPanel
+        this.SuggestionList = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             FlowDirection = FlowDirection.TopDown,
             WrapContents = false,
             AutoScroll = true,
-            Padding = new Padding(0, 0, 4, 0)
+            BackColor = Theme.LightBackground,
+            Padding = new Padding(0)
         };
-        this.FlowSuggestions.SizeChanged += (s, e) => this.AdjustCardWidths();
-
-        this.LabelEmptySuggestions = new Label
-        {
-            Text = "No suggestions right now. They appear when an alert or a familiar search pattern shows up.",
-            Font = Theme.Caption,
-            ForeColor = Color.FromArgb(71, 85, 105),
-            AutoSize = false,
-            Dock = DockStyle.Top,
-            Height = 40,
-            TextAlign = ContentAlignment.MiddleLeft
-        };
+        this.SuggestionList.Resize += (s, e) => this.FitSuggestionRows();
 
         this.LabelInsightsTitle = new Label
         {
-            Text = "Automated Insights",
+            Text = "AUTOMATED INSIGHTS",
             Font = Theme.BodyStrong,
+            ForeColor = SectionText,
             Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft
+            TextAlign = ContentAlignment.BottomLeft
         };
 
         this.ListInsights = new ListView
@@ -91,20 +97,27 @@ public class SuggestedActionsControl : UserControl
             Dock = DockStyle.Fill,
             View = View.Details,
             FullRowSelect = true,
-            GridLines = true,
-            MultiSelect = false
+            MultiSelect = false,
+            ShowItemToolTips = true,
+            HeaderStyle = ColumnHeaderStyle.Nonclickable
         };
-        this.ListInsights.Columns.Add("Severity", 70);
-        this.ListInsights.Columns.Add("Device issue", 220);
-        this.ListInsights.Columns.Add("Detail", 260);
+        this.ListInsights.Columns.Add("Severity", 72);
+        this.ListInsights.Columns.Add("Device issue", 150);
+        this.ListInsights.Columns.Add("Detail", 150);
+        ListViewLayout.AttachAutoFit(this.ListInsights, new int[] { 72, 150, 150 }, new double[] { 0, 2, 3 });
         this.ListInsights.DoubleClick += this.ListInsights_DoubleClick;
 
         this.TableLayout.Controls.Add(this.LabelSuggestionsTitle, 0, 0);
-        this.TableLayout.Controls.Add(this.FlowSuggestions, 0, 1);
+        this.TableLayout.Controls.Add(this.SuggestionList, 0, 1);
         this.TableLayout.Controls.Add(this.LabelInsightsTitle, 0, 2);
         this.TableLayout.Controls.Add(this.ListInsights, 0, 3);
 
         this.Controls.Add(this.TableLayout);
+
+        this.Disposed += (s, e) =>
+        {
+            this.RowToolTip.Dispose();
+        };
 
     }
 
@@ -141,54 +154,65 @@ public class SuggestedActionsControl : UserControl
 
         this.LastSignature = signature;
 
-        this.SuspendLayout();
-        this.FlowSuggestions.SuspendLayout();
+        this.LabelSuggestionsTitle.Text = $"SUGGESTED ACTIONS  ({response.SuggestedActions.Count})";
+        this.LabelInsightsTitle.Text = $"AUTOMATED INSIGHTS  ({response.AutomatedInsights.Count})";
+
+        this.SuggestionList.SuspendLayout();
         this.ListInsights.SuspendLayout();
         try
         {
-            this.FlowSuggestions.Controls.Clear();
+            this.SuggestionList.Controls.Clear();
             if (response.SuggestedActions.Count == 0)
             {
-                this.LabelEmptySuggestions.Width = Math.Max(150, this.FlowSuggestions.ClientSize.Width - 6);
-                this.FlowSuggestions.Controls.Add(this.LabelEmptySuggestions);
+                this.SuggestionList.Controls.Add(this.CreateEmptySuggestionsRow());
             }
             else
             {
-                int cardWidth = Math.Max(150, this.FlowSuggestions.ClientSize.Width - 6);
                 for (int i = 0; i < response.SuggestedActions.Count; i++)
                 {
                     SuggestionDto suggestion = response.SuggestedActions[i];
-                    Panel card = this.CreateSuggestionCard(suggestion, cardWidth);
-                    this.FlowSuggestions.Controls.Add(card);
+                    Panel row = this.CreateSuggestionRow(suggestion);
+                    this.SuggestionList.Controls.Add(row);
                 }
             }
 
+            this.FitSuggestionRows();
+
             this.ListInsights.Items.Clear();
-            for (int i = 0; i < response.AutomatedInsights.Count; i++)
+            if (response.AutomatedInsights.Count == 0)
             {
-                InsightDto insight = response.AutomatedInsights[i];
-                ListViewItem item = new ListViewItem(insight.Severity);
-                item.SubItems.Add(insight.Title);
-                item.SubItems.Add(insight.Detail);
-                item.Tag = insight;
-
-                if (string.Equals(insight.Severity, "High", StringComparison.OrdinalIgnoreCase))
+                ListViewItem emptyItem = new ListViewItem(new string[] { "-", "No problem devices right now", string.Empty });
+                emptyItem.ForeColor = Theme.TextMuted;
+                this.ListInsights.Items.Add(emptyItem);
+            }
+            else
+            {
+                for (int i = 0; i < response.AutomatedInsights.Count; i++)
                 {
-                    item.BackColor = Color.FromArgb(254, 226, 226);
-                }
-                else if (string.Equals(insight.Severity, "Medium", StringComparison.OrdinalIgnoreCase))
-                {
-                    item.BackColor = Color.FromArgb(254, 243, 199);
-                }
+                    InsightDto insight = response.AutomatedInsights[i];
+                    string severityUpper = insight.Severity.ToUpperInvariant();
+                    ListViewItem item = new ListViewItem(new string[] { severityUpper, insight.Title, insight.Detail });
+                    item.Tag = insight;
+                    item.UseItemStyleForSubItems = true;
+                    item.ToolTipText = insight.Detail;
 
-                this.ListInsights.Items.Add(item);
+                    if (string.Equals(insight.Severity, "High", StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.BackColor = RowOffline;
+                    }
+                    else if (string.Equals(insight.Severity, "Medium", StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.BackColor = RowAnomaly;
+                    }
+
+                    this.ListInsights.Items.Add(item);
+                }
             }
         }
         finally
         {
             this.ListInsights.ResumeLayout();
-            this.FlowSuggestions.ResumeLayout();
-            this.ResumeLayout();
+            this.SuggestionList.ResumeLayout();
         }
 
     }
@@ -218,34 +242,78 @@ public class SuggestedActionsControl : UserControl
     #region Helpers
 
     //------------------------------
-    // this helper method adjusts the width of suggestion cards to match the scroll panel
-    private void AdjustCardWidths()
+    // this method stretches every suggestion row to the list width so text and buttons are never clipped
+    private void FitSuggestionRows()
     {
 
-        int targetWidth = Math.Max(150, this.FlowSuggestions.ClientSize.Width - 6);
-        for (int i = 0; i < this.FlowSuggestions.Controls.Count; i++)
+        int width = this.SuggestionList.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 2;
+        // this if statement skips the resize before the list has been laid out
+        if (width <= 0)
         {
-            this.FlowSuggestions.Controls[i].Width = targetWidth;
+            return;
+        }
+
+        for (int i = 0; i < this.SuggestionList.Controls.Count; i++)
+        {
+            this.SuggestionList.Controls[i].Width = width;
         }
 
     }
 
     //------------------------------
-    // this helper method builds a single suggestion card panel
+    // this helper method builds a single suggestion row panel
     // returns the constructed Panel
-    private Panel CreateSuggestionCard(SuggestionDto suggestion, int cardWidth)
+    private Panel CreateSuggestionRow(SuggestionDto suggestion)
     {
 
-        Panel card = new Panel
+        Panel row = new Panel
         {
-            Width = cardWidth,
+            Height = 58,
             BackColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle,
-            Margin = new Padding(0, 0, 0, 6),
-            Padding = new Padding(6),
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            MinimumSize = new System.Drawing.Size(150, 70)
+            Margin = new Padding(0, 0, 0, Theme.SpacingXs),
+            Padding = new Padding(Theme.SpacingSm, Theme.SpacingXs, Theme.SpacingSm, Theme.SpacingXs),
+            BorderStyle = BorderStyle.FixedSingle
+        };
+
+        TableLayoutPanel table = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 2
+        };
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 76F));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 108F));
+        table.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        table.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+
+        string badgeText;
+        Color badgeBack;
+        if (string.Equals(suggestion.Kind, "Command", StringComparison.OrdinalIgnoreCase))
+        {
+            badgeText = "COMMAND";
+            badgeBack = Theme.Accent;
+        }
+        else if (string.Equals(suggestion.Kind, "Inspect", StringComparison.OrdinalIgnoreCase))
+        {
+            badgeText = "INSPECT";
+            badgeBack = Theme.Warning;
+        }
+        else
+        {
+            badgeText = "SEARCH";
+            badgeBack = Theme.TextMuted;
+        }
+
+        Label badgeLabel = new Label
+        {
+            Text = badgeText,
+            BackColor = badgeBack,
+            ForeColor = Color.White,
+            Font = Theme.BodyStrong,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 8, Theme.SpacingSm, 8)
         };
 
         Label titleLabel = new Label
@@ -253,36 +321,23 @@ public class SuggestedActionsControl : UserControl
             Text = suggestion.Title,
             Font = Theme.BodyStrong,
             ForeColor = Color.FromArgb(15, 23, 42),
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Padding = new Padding(0, 0, 0, 2)
-        };
-
-        Label reasonLabel = new Label
-        {
-            Text = suggestion.Reason,
-            Font = Theme.Caption,
-            ForeColor = Color.FromArgb(71, 85, 105),
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Padding = new Padding(0, 0, 0, 4)
-        };
-
-        Panel bottomPanel = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 28
-        };
-
-        Label confidenceLabel = new Label
-        {
-            Text = $"{suggestion.Confidence:P0} of the time",
-            Font = Theme.Caption,
-            ForeColor = Color.FromArgb(71, 85, 105),
-            Dock = DockStyle.Left,
-            AutoSize = true,
+            Dock = DockStyle.Fill,
+            AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft
         };
+
+        Label detailLabel = new Label
+        {
+            Text = $"{suggestion.Confidence:P0} confidence",
+            Font = Theme.Caption,
+            ForeColor = BodyText,
+            Dock = DockStyle.Fill,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+
+        this.RowToolTip.SetToolTip(titleLabel, suggestion.Title);
+        this.RowToolTip.SetToolTip(detailLabel, $"{suggestion.Confidence:P0} confidence");
 
         string buttonText = "Apply";
         if (string.Equals(suggestion.Kind, "Inspect", StringComparison.OrdinalIgnoreCase))
@@ -297,26 +352,57 @@ public class SuggestedActionsControl : UserControl
         Button actionButton = new Button
         {
             Text = buttonText,
-            Font = Theme.Caption,
+            Font = Theme.BodyStrong,
+            FlatStyle = FlatStyle.Flat,
             BackColor = Theme.Accent,
             ForeColor = Theme.TextPrimary,
-            FlatStyle = FlatStyle.Flat,
-            Dock = DockStyle.Right,
-            Width = 90,
-            Height = 26,
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(Theme.SpacingSm, 8, 0, 8)
         };
         actionButton.FlatAppearance.BorderSize = 0;
         actionButton.Click += (s, e) => this.SuggestionChosen?.Invoke(this, suggestion);
 
-        bottomPanel.Controls.Add(actionButton);
-        bottomPanel.Controls.Add(confidenceLabel);
+        table.Controls.Add(badgeLabel, 0, 0);
+        table.SetRowSpan(badgeLabel, 2);
 
-        card.Controls.Add(bottomPanel);
-        card.Controls.Add(reasonLabel);
-        card.Controls.Add(titleLabel);
+        table.Controls.Add(titleLabel, 1, 0);
+        table.Controls.Add(detailLabel, 1, 1);
 
-        return card;
+        table.Controls.Add(actionButton, 2, 0);
+        table.SetRowSpan(actionButton, 2);
+
+        row.Controls.Add(table);
+        return row;
+
+    }
+
+    //------------------------------
+    // this helper method builds the empty placeholder row for suggestions
+    // returns the constructed Panel
+    private Panel CreateEmptySuggestionsRow()
+    {
+
+        Panel row = new Panel
+        {
+            Height = 58,
+            BackColor = Color.White,
+            Margin = new Padding(0, 0, 0, Theme.SpacingXs),
+            Padding = new Padding(Theme.SpacingSm, Theme.SpacingXs, Theme.SpacingSm, Theme.SpacingXs),
+            BorderStyle = BorderStyle.FixedSingle
+        };
+
+        Label emptyLabel = new Label
+        {
+            Text = "No suggestions right now. They appear when an alert or a familiar search pattern shows up.",
+            Font = Theme.Caption,
+            ForeColor = BodyText,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+
+        row.Controls.Add(emptyLabel);
+        return row;
 
     }
 
