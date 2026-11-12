@@ -241,6 +241,42 @@ The timeline in the lower right renders timestamp ordered sensor readings using 
 
 ---
 
+### Mesh Graph
+
+The mesh is an undirected graph stored as an adjacency list (`MeshGraph`). Each vertex is a node placed on the Warehouse East floor plan in metres. Each edge is a wireless link between two nodes within 30 metres of each other. An adjacency list suits a mesh because each node only has a handful of neighbours, so memory grows with the number of links, O(V + E), instead of V squared for a matrix.
+
+**Edge weights are energy, not distance.** Each link is priced with the first order radio model: sending one 250 byte packet costs electronics energy plus amplifier energy that grows with distance squared, and receiving costs electronics energy. The cost is divided by the link quality because a link that drops half its packets needs two attempts on average, and links touching a relay below 25 percent battery cost 1.5 times more so routing spares it.
+
+```csharp
+// amplifier grows with distance squared
+double transmit = electronics + amplifier;   
+
+// poor links require retries
+double microjoules = (transmit + receive) / quality;    
+```
+
+### Reachability and Weak Points (BFS and DFS)
+
+Breadth first search from the gateway visits nodes in order of hop count, so every node it reaches is still connected and every node it misses is cut off. A depth first search (Tarjan's algorithm) finds articulation points: nodes whose loss would split the mesh. Both run in O(V + E).
+
+### Routing Tree (Prim's Minimum Spanning Tree)
+
+Prim's algorithm grows a tree from the gateway, always adding the node that is cheapest to connect. The result is the set of links that connects every reachable node for the least total energy, and each node's route to the gateway is its path up this tree. It runs on our own indexed min heap, which keeps a position index for every node so a cheaper link can lower a node's priority in O(log V) instead of adding a duplicate entry. Prim's therefore runs in O(E log V).
+
+Kruskal's algorithm (sorting the links and joining pieces with a disjoint set) builds the same tree independently, and the two totals are compared as a correctness check.
+
+**MST route versus shortest path.** The MST minimises the energy of the whole network, which is what keeps every relay's battery alive longest. It does not promise that each single node's route is the cheapest possible. Dijkstra's algorithm, on the same heap, gives the cheapest route for one node, and the Network Topology page shows both so the trade off is visible.
+
+| Algorithm | Purpose | Complexity |
+|---|---|---|
+| BFS | reachable and unreachable nodes, hop counts | O(V + E) |
+| DFS (Tarjan) | articulation points | O(V + E) |
+| Prim with indexed heap | routing tree and total network energy | O(E log V) |
+| Kruskal with disjoint set | cross check of the tree total | O(E log E) |
+| Dijkstra with indexed heap | cheapest single route | O(E log V) |
+
+---
+
 ## How to Test Part 2
 
 Start all three projects before running the tests.
