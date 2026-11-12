@@ -17,6 +17,7 @@ public class AnomalyThresholdOptions
     public int ExpectedIntervalSeconds { get; set; } = 60;
     public float MinHumidityPercent { get; set; } = 35.0f;
     public float MaxHumidityPercent { get; set; } = 60.0f;
+    public float RelayLowBatteryPercent { get; set; } = 25.0f;
 
     #endregion
 
@@ -80,6 +81,13 @@ public static class AnomalyDetector
                 isAnomaly = true;
                 primaryReason = "humidity below safe storage range";
             }
+        }
+
+        // this if statement flags a relay whose battery is about to run flat so operators swap it before the mesh loses a path
+        if (!isAnomaly && kind == TelemetryValueKind.Float && category == SensorCategory.NetworkRelay && currentValue < options.RelayLowBatteryPercent)
+        {
+            isAnomaly = true;
+            primaryReason = "relay battery low";
         }
 
         // this if statement checks power consumption anomolies from motor power readings

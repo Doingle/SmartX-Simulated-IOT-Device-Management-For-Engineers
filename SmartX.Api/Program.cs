@@ -9,11 +9,13 @@ using SmartX.Api.Endpoints;
 using SmartX.Api.Seeding;
 using SmartX.Api.Services;
 using SmartX.Api.Streaming;
+using SmartX.Api.Topology;
 using SmartX.Core.Analysis;
 using SmartX.Core.Commands;
 using SmartX.Core.Devices;
 using SmartX.Core.Enums;
 using SmartX.Core.Streaming;
+using SmartX.Core.Telemetry;
 
 public class Program
 {
@@ -56,6 +58,8 @@ public class Program
         builder.Services.AddSingleton<CommandHistory>();
         builder.Services.AddScoped<ICommandService, CommandService>();
         builder.Services.AddSingleton<InsightsEngine>();
+        builder.Services.AddSingleton<TelemetryHistoryIndex>();
+        builder.Services.AddSingleton<TopologyService>();
 
         WebApplication app = builder.Build();
 
@@ -68,6 +72,7 @@ public class Program
         app.MapStreamEndpoints();
         app.MapCommandEndpoints();
         app.MapInsightEndpoints();
+        app.MapTopologyEndpoints();
 
         app.Run();
 
@@ -195,8 +200,10 @@ public class Program
             clock.Advance(latest);
         }
 
-        // the timelines and the undo stack are rebuilt from the database so a restart keeps them
+        // the timelines, avl history index and the undo stack are rebuilt from the database so a restart keeps them
         StartupStateLoader.LoadTimelinesAsync(dbContext, timelines).GetAwaiter().GetResult();
+        TelemetryHistoryIndex historyIndex = scope.ServiceProvider.GetRequiredService<TelemetryHistoryIndex>();
+        StartupStateLoader.LoadHistoryAsync(dbContext, historyIndex).GetAwaiter().GetResult();
         StartupStateLoader.RestoreCommandHistoryAsync(dbContext, history).GetAwaiter().GetResult();
 
         // the action log is seeded once and replayed so suggestions work from the first request

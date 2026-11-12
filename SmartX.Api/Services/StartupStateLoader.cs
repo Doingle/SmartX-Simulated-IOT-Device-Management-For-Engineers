@@ -130,6 +130,48 @@ public static class StartupStateLoader
     }
 
     //------------------------------
+    // this method fills the avl history index with every stored reading per sensor oldest first
+    // returns the total number of readings loaded
+    public static async Task<int> LoadHistoryAsync(
+        SmartXDbContext dbContext,
+        TelemetryHistoryIndex history,
+        CancellationToken ct = default)
+    {
+
+        List<Guid> sensorIds = await dbContext.Sensors
+            .AsNoTracking()
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+
+        int totalLoaded = 0;
+
+        // readings are loaded oldest first, which is the worst case for an unbalanced tree and the reason the index is an AVL tree
+        for (int i = 0; i < sensorIds.Count; i++)
+        {
+            Guid sensorId = sensorIds[i];
+            var rows = await dbContext.TelemetryRecords
+                .AsNoTracking()
+                .Where(r => r.SensorId == sensorId)
+                .OrderBy(r => r.TimestampUtc)
+                .Select(r => new { r.TimestampUtc, r.Value, r.IsAnomaly, r.AnomalyReason })
+                .ToListAsync(ct);
+
+            List<KeyValuePair<DateTime, TimelinePoint>> readings = new List<KeyValuePair<DateTime, TimelinePoint>>(rows.Count);
+            for (int j = 0; j < rows.Count; j++)
+            {
+                readings.Add(new KeyValuePair<DateTime, TimelinePoint>(
+                    rows[j].TimestampUtc,
+                    new TimelinePoint(rows[j].Value, rows[j].IsAnomaly, rows[j].AnomalyReason)));
+            }
+
+            totalLoaded += history.RecordMany(sensorId, readings);
+        }
+
+        return totalLoaded;
+
+    }
+
+    //------------------------------
     // this method rebuilds the undo stack from commands that have not been undone, oldest first so the newest ends on top
     // returns the number of commands restored
     public static async Task<int> RestoreCommandHistoryAsync(
