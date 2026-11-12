@@ -146,10 +146,13 @@ public class TelemetryIngestionService : ITelemetryIngestionService
                 device.ValueKind,
                 rawVal);
 
+            // the typed packet is now the single source of the stored and evaluated value
+            double numericValue = packet.NumericValue;
+
             (bool IsAnomaly, string? Reason) anomalyResult = AnomalyDetector.Evaluate(
                 device.Category,
                 device.ValueKind,
-                rawVal,
+                numericValue,
                 historyBuffer,
                 this.ThresholdOptions,
                 currentTimestamp: recordTime,
@@ -160,7 +163,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             string? anomalyReason = anomalyResult.Reason;
 
             // this if statement treats zero watts as expected because the operator cut the power on purpose
-            if (relayHeldOff && rawVal == 0)
+            if (relayHeldOff && numericValue == 0)
             {
                 isAnomaly = false;
                 anomalyReason = null;
@@ -170,7 +173,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             {
                 SensorId = device.SensorId,
                 TimestampUtc = packet.TimestampUtc,
-                Value = rawVal,
+                Value = numericValue,
                 ValueKind = packet.Kind,
                 BatchId = batchId,
                 SequenceIndex = i,
@@ -179,7 +182,7 @@ public class TelemetryIngestionService : ITelemetryIngestionService
             };
 
             recordsToSave.Add(entity);
-            historyBuffer.Add(rawVal);
+            historyBuffer.Add(numericValue);
             previousTimestamp = recordTime;
         }
 
