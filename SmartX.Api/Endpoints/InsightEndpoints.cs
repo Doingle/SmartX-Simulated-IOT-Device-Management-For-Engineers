@@ -1,6 +1,7 @@
 namespace SmartX.Api.Endpoints;
 
 using SmartX.Api.Contracts;
+using SmartX.Api.Realtime;
 using SmartX.Api.Services;
 using SmartX.Core.Analysis;
 
@@ -17,7 +18,7 @@ public static class InsightEndpoints
     {
 
         // POST /api/insights/searches
-        app.MapPost("/api/insights/searches", async (SearchLogRequestDto request, InsightsEngine engine, CancellationToken ct) =>
+        app.MapPost("/api/insights/searches", async (SearchLogRequestDto request, InsightsEngine engine, LiveNotifier notifier, CancellationToken ct) =>
         {
             ActionObservation? observation = engine.ResolveSearch(request.Query);
             if (observation == null)
@@ -26,6 +27,7 @@ public static class InsightEndpoints
             }
 
             await engine.RecordAsync(observation, ct);
+            notifier.RequestRecheck();
             return Results.Accepted(null, new SearchLoggedDto
             {
                 Token = observation.Token,

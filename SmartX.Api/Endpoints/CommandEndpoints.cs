@@ -1,6 +1,7 @@
 namespace SmartX.Api.Endpoints;
 
 using SmartX.Api.Contracts;
+using SmartX.Api.Realtime;
 using SmartX.Api.Services;
 using SmartX.Core.Devices;
 
@@ -17,7 +18,7 @@ public static class CommandEndpoints
     {
 
         // POST /api/commands
-        app.MapPost("/api/commands", async (CommandRequestDto request, ICommandService service, CancellationToken ct) =>
+        app.MapPost("/api/commands", async (CommandRequestDto request, ICommandService service, LiveNotifier notifier, CancellationToken ct) =>
         {
             CommandResult result = await service.IssueAsync(request, ct);
             if (result.Command == null || !string.IsNullOrEmpty(result.Error))
@@ -25,11 +26,12 @@ public static class CommandEndpoints
                 return Results.BadRequest(new { error = result.Error });
             }
 
+            await notifier.PublishCommandAsync(result.Command.Label, false);
             return Results.Created($"/api/commands/{result.Command.Id}", result.Command);
         });
 
         // POST /api/commands/undo
-        app.MapPost("/api/commands/undo", async (ICommandService service, CancellationToken ct) =>
+        app.MapPost("/api/commands/undo", async (ICommandService service, LiveNotifier notifier, CancellationToken ct) =>
         {
             CommandDto? command = await service.UndoAsync(ct);
             if (command == null)
@@ -37,6 +39,7 @@ public static class CommandEndpoints
                 return Results.Conflict(new { error = "there is no command to undo" });
             }
 
+            await notifier.PublishCommandAsync(command.Label, true);
             return Results.Ok(command);
         });
 
