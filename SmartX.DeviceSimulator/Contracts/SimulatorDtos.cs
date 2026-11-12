@@ -43,3 +43,11 @@ public class DeviceOverrideDto
     public string MacAddress { get; set; } = string.Empty;
     public double? OverrideState { get; set; }
 }
+
+/// <summary>
+/// dto representing unreachable devices returned by the gateway reachability endpoint
+/// </summary>
+public class ReachabilityDto
+{
+    public List<string> UnreachableIds { get; set; } = new List<string>();
+}

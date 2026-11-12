@@ -17,9 +17,13 @@ public class SimulatorRunner
     private readonly DeviceScript Script;
     private readonly Queue<string> PendingActions;
     private readonly HashSet<string> DroppedMacs;
+    private readonly HashSet<string> KnockedOutRelays;
+    private readonly HashSet<string> CutOffMacs;
     private readonly HashSet<string> WarnedUnknownMacs;
     private DateTime SimulatedUtc;
     private int TicksSent;
+    private int RelayCycle;
+    private bool CutOffStale;
     private bool NeedsClock = true;
 
     #endregion
@@ -34,6 +38,8 @@ public class SimulatorRunner
         this.Script = new DeviceScript();
         this.PendingActions = new Queue<string>();
         this.DroppedMacs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        this.KnockedOutRelays = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        this.CutOffMacs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         this.WarnedUnknownMacs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
@@ -104,7 +110,32 @@ public class SimulatorRunner
         DateTime tickTime = this.SimulatedUtc.AddSeconds(60);
         int tick = (this.Settings.StartTick + this.TicksSent) % 90;
 
-        List<TelemetryBatchDto> batches = this.Script.GenerateTick(tick, tickTime, overrides, this.DroppedMacs);
+        // this if statement refreshes which devices the knocked out relays cut off, only when that set changed
+        if (this.CutOffStale)
+        {
+            this.CutOffMacs.Clear();
+            if (this.KnockedOutRelays.Count > 0)
+            {
+                try
+                {
+                    List<string> cutOff = await this.Api.GetCutOffDevicesAsync(this.KnockedOutRelays, ct);
+                    this.CutOffMacs.UnionWith(cutOff);
+                }
+                // this catch silences only the relays when the gateway cannot answer, the next change asks again
+                catch (HttpRequestException)
+                {
+                }
+            }
+
+            this.CutOffStale = false;
+        }
+
+        // the silent set holds the manually dropped meter, the knocked out relays and every device they cut off
+        HashSet<string> silent = new HashSet<string>(this.DroppedMacs, StringComparer.OrdinalIgnoreCase);
+        silent.UnionWith(this.KnockedOutRelays);
+        silent.UnionWith(this.CutOffMacs);
+
+        List<TelemetryBatchDto> batches = this.Script.GenerateTick(tick, tickTime, overrides, silent);
         int sentCount = 0;
         int criticalCount = 0;
 
@@ -154,6 +185,23 @@ public class SimulatorRunner
         if (this.Script.DockDoorOpenThisTick)
         {
             line += $" | dock door open humidity {this.Script.LastHumidity.ToString("0.0", CultureInfo.InvariantCulture)}%";
+        }
+
+        if (this.KnockedOutRelays.Count > 0)
+        {
+            line += this.KnockedOutRelays.Contains(DeviceMacs.RelayPackingEast)
+                ? " | relay down: Packing East"
+                : " | relay down: Receiving Door";
+        }
+
+        if (this.CutOffMacs.Count > 0)
+        {
+            line += $" | cut off: {this.CutOffMacs.Count} devices";
+        }
+
+        if (this.Script.PackingEastBattery < 25)
+        {
+            line += $" | packing east battery {this.Script.PackingEastBattery.ToString("0", CultureInfo.InvariantCulture)}%";
         }
 
         Console.WriteLine(line);
@@ -207,6 +255,10 @@ public class SimulatorRunner
             else if (key == 'M')
             {
                 this.PendingActions.Enqueue("humidity");
+            }
+            else if (key == 'R')
+            {
+                this.PendingActions.Enqueue("relay");
             }
             else if (key == 'H')
             {
@@ -329,6 +381,28 @@ public class SimulatorRunner
                 this.Script.OpenDockDoor();
                 Console.WriteLine("dock door opened on the packing floor so humidity will climb for the next few minutes");
             }
+            else if (action == "relay")
+            {
+                // this cycle walks through a reroute and then a partition so both outcomes can be shown
+                this.RelayCycle = (this.RelayCycle + 1) % 3;
+                this.KnockedOutRelays.Clear();
+                if (this.RelayCycle == 1)
+                {
+                    this.KnockedOutRelays.Add(DeviceMacs.RelayPackingEast);
+                    Console.WriteLine("Relay - Packing East knocked out, the mesh should route around it");
+                }
+                else if (this.RelayCycle == 2)
+                {
+                    this.KnockedOutRelays.Add(DeviceMacs.RelayReceivingDoor);
+                    Console.WriteLine("Relay - Packing East restored, Relay - Receiving Door knocked out, receiving loses its only bridge");
+                }
+                else
+                {
+                    Console.WriteLine("all relays restored");
+                }
+
+                this.CutOffStale = true;
+            }
         }
 
     }
@@ -374,7 +448,7 @@ public class SimulatorRunner
 
         Console.WriteLine("SmartX Warehouse East Device Simulator");
         Console.WriteLine($"API: {this.Settings.ApiBaseUrl} | Start Tick: {this.Settings.StartTick} | Interval: {this.Settings.IntervalMs}ms");
-        Console.WriteLine("Keys: [C] Critical Spike  [B] Burst + Spike  [D] Drop/Restore Meter  [M] Dock Door  [H] Help  [Q] Quit");
+        Console.WriteLine("Keys: [C] Critical Spike  [B] Burst + Spike  [D] Drop/Restore Meter  [M] Dock Door  [R] Relay Outage  [H] Help  [Q] Quit");
         Console.WriteLine();
 
     }
@@ -389,6 +463,7 @@ public class SimulatorRunner
         Console.WriteLine("  B - send burst of standard packets followed by critical spike");
         Console.WriteLine("  D - toggle Station Power Pack Station 3 meter offline / online");
         Console.WriteLine("  M - open packing floor dock door (causes humidity rise and recovery)");
+        Console.WriteLine("  R - cycle relay outages: packing east down, receiving door down, all restored");
         Console.WriteLine("  H - show this help");
         Console.WriteLine("  Q - quit simulator");
 
