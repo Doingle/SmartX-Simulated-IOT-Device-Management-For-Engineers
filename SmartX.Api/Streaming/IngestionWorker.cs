@@ -25,6 +25,7 @@ public class IngestionWorker : BackgroundService
     private readonly StreamStatistics Statistics;
     private readonly LiveFeed Feed;
     private readonly TimelineStore Timelines;
+    private readonly TelemetryHistoryIndex History;
     private readonly InsightsEngine Insights;
     private readonly IngestionOptions Options;
     private readonly ILogger<IngestionWorker> Logger;
@@ -42,6 +43,7 @@ public class IngestionWorker : BackgroundService
         StreamStatistics statistics,
         LiveFeed feed,
         TimelineStore timelines,
+        TelemetryHistoryIndex history,
         InsightsEngine insights,
         IOptions<IngestionOptions> options,
         ILogger<IngestionWorker> logger)
@@ -53,6 +55,7 @@ public class IngestionWorker : BackgroundService
         this.Statistics = statistics;
         this.Feed = feed;
         this.Timelines = timelines;
+        this.History = history;
         this.Insights = insights;
         this.Options = options.Value;
         this.Logger = logger;
@@ -125,12 +128,14 @@ public class IngestionWorker : BackgroundService
             this.Clock.Advance(result.LastTimestampUtc);
         }
 
-        // this loop adds every persisted reading to the sorted timeline so graphs never need sorting
+        // this loop adds every persisted reading to both the sorted timeline and the avl history index
         SensorTimeline timeline = this.Timelines.GetOrCreate(result.SensorId);
         for (int i = 0; i < result.Records.Count; i++)
         {
             TelemetryRecordEntity record = result.Records[i];
-            timeline.Record(record.TimestampUtc, new TimelinePoint(record.Value, record.IsAnomaly, record.AnomalyReason));
+            TimelinePoint point = new TimelinePoint(record.Value, record.IsAnomaly, record.AnomalyReason);
+            timeline.Record(record.TimestampUtc, point);
+            this.History.Record(result.SensorId, record.TimestampUtc, point);
         }
 
         this.Feed.Add(new FeedEntryDto
