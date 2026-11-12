@@ -32,6 +32,8 @@ public class NetworkTopologyView : UserControl, IActivatableView
     private readonly MeshCanvasControl Canvas;
     private readonly ListView ListReachability;
     private readonly Panel PanelRightColumn;
+    private readonly RouteTrackerControl RouteTracker;
+    private readonly HistoryLogControl HistoryLog;
     private bool IsActive;
     private bool IsPolling;
     private bool RefreshRequested;
@@ -226,19 +228,33 @@ public class NetworkTopologyView : UserControl, IActivatableView
         this.PanelRightColumn = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Theme.Surface,
-            Padding = new Padding(Theme.SpacingMd)
+            BackColor = Theme.LightBackground,
+            Padding = new Padding(Theme.SpacingSm, 0, 0, 0)
         };
 
-        Label labelRightPlaceholder = new Label
+        this.RouteTracker = new RouteTrackerControl(this.ApiClient)
         {
-            Text = "Route tracker and history log load here.",
-            Font = Theme.Body,
-            ForeColor = Theme.TextMuted,
             Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleCenter
+            Margin = new Padding(0, 0, 0, Theme.SpacingSm)
         };
-        this.PanelRightColumn.Controls.Add(labelRightPlaceholder);
+        this.HistoryLog = new HistoryLogControl(this.ApiClient)
+        {
+            Dock = DockStyle.Fill
+        };
+
+        TableLayoutPanel rightLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2
+        };
+        rightLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 48F));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 52F));
+        rightLayout.Controls.Add(this.RouteTracker, 0, 0);
+        rightLayout.Controls.Add(this.HistoryLog, 0, 1);
+
+        this.PanelRightColumn.Controls.Add(rightLayout);
 
         body.Controls.Add(leftColumn, 0, 0);
         body.Controls.Add(this.PanelRightColumn, 1, 0);
@@ -248,6 +264,7 @@ public class NetworkTopologyView : UserControl, IActivatableView
         this.Controls.Add(this.OfflinePanel);
 
         this.Canvas.NodeSelected += (s, nodeId) => this.HandleNodeSelection(nodeId, true);
+        this.RouteTracker.RouteTracked += (s, route) => this.HandleRouteTracked(route);
         this.ListReachability.SelectedIndexChanged += (s, e) =>
         {
             if (this.SuppressListSelection || this.ListReachability.SelectedItems.Count == 0)
@@ -329,10 +346,20 @@ public class NetworkTopologyView : UserControl, IActivatableView
         try
         {
             TopologyDto topology = await this.ApiClient.GetTopologyAsync();
+            bool versionChanged = topology.Version != this.LastVersion;
             this.LastVersion = topology.Version;
             this.Canvas.SetTopology(topology);
             this.UpdateStatusStrip(topology);
             this.UpdateReachabilityList(topology);
+            this.RouteTracker.SetSuggestions(topology.Nodes);
+            this.HistoryLog.SetSensors(topology.Nodes);
+
+            // an outage can change the tracked route, so it is re-tracked when the topology version changes
+            if (versionChanged)
+            {
+                _ = this.RouteTracker.RefreshAsync();
+            }
+
             this.OfflinePanel.Visible = false;
         }
         catch (Exception)
@@ -615,7 +642,46 @@ public class NetworkTopologyView : UserControl, IActivatableView
             this.Canvas.SelectNode(nodeId);
         }
 
+        _ = this.RouteTracker.TrackAsync(nodeId);
+        _ = this.HistoryLog.SelectByNodeIdAsync(nodeId);
         this.NodeSelected?.Invoke(this, nodeId);
+
+    }
+
+    //------------------------------
+    // this helper method highlights the tracked routing tree and shortest path on the mesh canvas
+    private void HandleRouteTracked(RouteDto route)
+    {
+
+        this.SelectedNodeId = route.NodeId;
+        this.Canvas.SelectNode(route.NodeId);
+        this.SelectReachabilityRow(route.NodeId);
+
+        List<string> mstIds = ExtractRouteIds(route.MstRoute);
+        List<string> shortestIds = ExtractRouteIds(route.ShortestRoute);
+        bool differs = shortestIds.Count > 0 && !mstIds.SequenceEqual(shortestIds, StringComparer.OrdinalIgnoreCase);
+
+        this.Canvas.SetHighlightedRoutes(mstIds, differs ? shortestIds : Array.Empty<string>());
+
+    }
+
+    //------------------------------
+    // this helper method turns a route's hop list into an ordered list of node ids
+    private static List<string> ExtractRouteIds(RouteDetailDto detail)
+    {
+
+        List<string> ids = new List<string>();
+        if (!detail.Found || detail.Hops.Count == 0)
+        {
+            return ids;
+        }
+
+        for (int i = 0; i < detail.Hops.Count; i++)
+        {
+            ids.Add(detail.Hops[i].FromId);
+        }
+        ids.Add(detail.Hops[detail.Hops.Count - 1].ToId);
+        return ids;
 
     }
 
