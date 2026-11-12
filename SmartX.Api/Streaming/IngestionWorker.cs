@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using SmartX.Api.Configuration;
 using SmartX.Api.Contracts;
 using SmartX.Api.Data.Entities;
+using SmartX.Api.Realtime;
 using SmartX.Api.Services;
 using SmartX.Core.Analysis;
 using SmartX.Core.Enums;
@@ -27,6 +28,7 @@ public class IngestionWorker : BackgroundService
     private readonly TimelineStore Timelines;
     private readonly TelemetryHistoryIndex History;
     private readonly InsightsEngine Insights;
+    private readonly LiveNotifier Notifier;
     private readonly IngestionOptions Options;
     private readonly ILogger<IngestionWorker> Logger;
 
@@ -45,6 +47,7 @@ public class IngestionWorker : BackgroundService
         TimelineStore timelines,
         TelemetryHistoryIndex history,
         InsightsEngine insights,
+        LiveNotifier notifier,
         IOptions<IngestionOptions> options,
         ILogger<IngestionWorker> logger)
     {
@@ -57,6 +60,7 @@ public class IngestionWorker : BackgroundService
         this.Timelines = timelines;
         this.History = history;
         this.Insights = insights;
+        this.Notifier = notifier;
         this.Options = options.Value;
         this.Logger = logger;
     }
@@ -184,6 +188,8 @@ public class IngestionWorker : BackgroundService
                     OccurredUtc = DateTime.UtcNow,
                     MacAddress = result.MacAddress
                 }, CancellationToken.None);
+
+                await this.Notifier.PublishAlertAsync(result.MacAddress, result.DisplayName, AlertKind.Anomaly, result.LastAnomalyReason, true);
             }
         }
         // this if statement clears the alert after three normal readings in a row so a flapping sensor does not toggle
@@ -192,6 +198,7 @@ public class IngestionWorker : BackgroundService
             if (this.Alerts.TryClear(key))
             {
                 this.Logger.LogInformation("anomaly alert cleared for {Device}", result.DisplayName);
+                await this.Notifier.PublishAlertAsync(result.MacAddress, result.DisplayName, AlertKind.Anomaly, null, false);
             }
         }
 

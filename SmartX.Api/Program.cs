@@ -6,6 +6,7 @@ using SmartX.Api.Contracts;
 using SmartX.Api.Data;
 using SmartX.Api.Data.Entities;
 using SmartX.Api.Endpoints;
+using SmartX.Api.Realtime;
 using SmartX.Api.Seeding;
 using SmartX.Api.Services;
 using SmartX.Api.Streaming;
@@ -60,6 +61,9 @@ public class Program
         builder.Services.AddSingleton<InsightsEngine>();
         builder.Services.AddSingleton<TelemetryHistoryIndex>();
         builder.Services.AddSingleton<TopologyService>();
+        builder.Services.AddSignalR();
+        builder.Services.AddSingleton<LiveNotifier>();
+        builder.Services.AddHostedService<LiveRecheckService>();
 
         WebApplication app = builder.Build();
 
@@ -73,6 +77,7 @@ public class Program
         app.MapCommandEndpoints();
         app.MapInsightEndpoints();
         app.MapTopologyEndpoints();
+        app.MapHub<LiveHub>("/hubs/live");
 
         app.Run();
 

@@ -6,6 +6,7 @@ namespace SmartX.Interface.Configuration;
 public static class ApiSettings
 {
     public const string BaseUrl = "http://localhost:5219";
+    public const string LiveHubPath = "/hubs/live";
     public const int DefaultTimeoutSeconds = 15;
     public const int FileUploadTimeoutSeconds = 120;
 }

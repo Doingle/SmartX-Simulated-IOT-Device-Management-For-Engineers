@@ -1,5 +1,6 @@
 namespace SmartX.Api.Streaming;
 
+using SmartX.Api.Realtime;
 using SmartX.Api.Services;
 using SmartX.Core.Analysis;
 using SmartX.Core.Devices;
@@ -16,6 +17,7 @@ public class DisconnectMonitorService : BackgroundService
     private readonly AlertStateTracker Alerts;
     private readonly ISimulationClock Clock;
     private readonly InsightsEngine Insights;
+    private readonly LiveNotifier Notifier;
     private readonly ILogger<DisconnectMonitorService> Logger;
 
     #endregion
@@ -28,12 +30,14 @@ public class DisconnectMonitorService : BackgroundService
         AlertStateTracker alerts,
         ISimulationClock clock,
         InsightsEngine insights,
+        LiveNotifier notifier,
         ILogger<DisconnectMonitorService> logger)
     {
         this.Registry = registry;
         this.Alerts = alerts;
         this.Clock = clock;
         this.Insights = insights;
+        this.Notifier = notifier;
         this.Logger = logger;
     }
 
@@ -104,11 +108,14 @@ public class DisconnectMonitorService : BackgroundService
                         OccurredUtc = DateTime.UtcNow,
                         MacAddress = macAddress
                     }, CancellationToken.None);
+
+                    await this.Notifier.PublishAlertAsync(macAddress, displayName, AlertKind.Disconnected, "no reading for three simulated minutes", true);
                 }
             }
             else if (this.Alerts.TryClear(key))
             {
                 this.Logger.LogInformation("device reconnected: {Device}", displayName);
+                await this.Notifier.PublishAlertAsync(macAddress, displayName, AlertKind.Disconnected, null, false);
             }
         }
 
