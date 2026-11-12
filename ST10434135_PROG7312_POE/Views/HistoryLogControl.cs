@@ -85,6 +85,7 @@ public class HistoryLogControl : UserControl
             Dock = DockStyle.Fill,
             ColumnCount = 3,
             RowCount = 1,
+            Margin = Padding.Empty,
             Padding = new Padding(0, 2, 0, 2)
         };
         rangeRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -119,7 +120,8 @@ public class HistoryLogControl : UserControl
             ForeColor = Theme.TextPrimary,
             BackColor = Theme.Accent,
             FlatStyle = FlatStyle.Flat,
-            Dock = DockStyle.Fill
+            Dock = DockStyle.Fill,
+            Margin = Padding.Empty
         };
         this.ButtonQuery.FlatAppearance.BorderSize = 0;
 

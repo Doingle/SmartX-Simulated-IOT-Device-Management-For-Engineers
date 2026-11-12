@@ -67,7 +67,8 @@ public class RouteTrackerControl : UserControl
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 1,
-            Padding = new Padding(0, 4, 0, 4)
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 3, 0, 3)
         };
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         searchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90F));
@@ -90,7 +91,8 @@ public class RouteTrackerControl : UserControl
             ForeColor = Theme.TextPrimary,
             BackColor = Theme.Accent,
             FlatStyle = FlatStyle.Flat,
-            Dock = DockStyle.Fill
+            Dock = DockStyle.Fill,
+            Margin = Padding.Empty
         };
         this.ButtonTrack.FlatAppearance.BorderSize = 0;
 
