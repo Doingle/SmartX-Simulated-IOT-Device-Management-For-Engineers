@@ -27,9 +27,7 @@
 
 ## Video Demonstration
 
-**Part 2:** <add Part 2 YouTube link> Please mark this demonstration, as it's for Part 2.
-
-**OUTDATED: Part 1:** https://youtu.be/x6RDbEus4CI
+**Part 3 Video Demonstration:** 
 
 ---
 
