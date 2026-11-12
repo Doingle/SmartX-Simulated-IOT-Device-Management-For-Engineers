@@ -1,6 +1,7 @@
 namespace SmartX.DeviceSimulator.Devices;
 
 using SmartX.Core.Enums;
+using SmartX.Core.Mesh;
 using SmartX.DeviceSimulator.Contracts;
 
 /// <summary>
@@ -22,6 +23,7 @@ public class DeviceScript
     public bool RelayOn { get; private set; } = true;
     public bool DockDoorOpenThisTick { get; private set; }
     public double LastHumidity { get; private set; }
+    public double PackingEastBattery { get; private set; }
 
     #endregion
 
@@ -221,6 +223,15 @@ public class DeviceScript
 
         AddReading(list, droppedMacs, DeviceMacs.CoolingFan3, TelemetryValueKind.Bool, this.FanOn ? 1.0 : 0.0, timestampUtc);
         AddReading(list, droppedMacs, DeviceMacs.ConveyorRelay, TelemetryValueKind.Bool, this.RelayOn ? 1.0 : 0.0, timestampUtc);
+
+        // this loop reports every relay battery from the scripted profile so no random numbers are used and the curves still match the backfill
+        for (int i = 0; i < DeviceMacs.Relays.Length; i++)
+        {
+            string relayMac = DeviceMacs.Relays[i];
+            AddReading(list, droppedMacs, relayMac, TelemetryValueKind.Float, RelayBatteryProfile.BatteryPercent(relayMac, tick), timestampUtc);
+        }
+
+        this.PackingEastBattery = RelayBatteryProfile.BatteryPercent(DeviceMacs.RelayPackingEast, tick);
 
         return list;
 
