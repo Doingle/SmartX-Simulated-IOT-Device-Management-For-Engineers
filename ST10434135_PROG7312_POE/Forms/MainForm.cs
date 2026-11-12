@@ -1,5 +1,6 @@
 namespace SmartX.Interface.Forms;
 
+using SmartX.Interface.Contracts;
 using SmartX.Interface.Services;
 using SmartX.Interface.Theme;
 using SmartX.Interface.Views;
@@ -12,6 +13,9 @@ public class MainForm : Form
     #region Fields
 
     private readonly SmartXApiClient ApiClient;
+    private readonly LiveUpdatesClient Live;
+    private readonly ToastNotifier Toasts;
+    private readonly Label LabelLiveState;
     private readonly Panel PanelNav;
     private readonly FlowLayoutPanel PanelPillarList;
     private readonly Panel PanelContentHost;
@@ -31,6 +35,8 @@ public class MainForm : Form
     public MainForm()
     {
         this.ApiClient = new SmartXApiClient();
+        this.Live = new LiveUpdatesClient();
+        this.Toasts = new ToastNotifier(this);
 
         this.AutoScaleMode = AutoScaleMode.Dpi;
         this.Text = "SmartX IoT Telemetry Platform";
@@ -55,6 +61,16 @@ public class MainForm : Form
             Dock = DockStyle.Left,
             AutoSize = true
         };
+        this.LabelLiveState = new Label
+        {
+            Text = "● push offline, polling",
+            Font = Theme.Caption,
+            ForeColor = Theme.Danger,
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            Padding = new Padding(0, 4, Theme.SpacingSm, 0)
+        };
+        headerBar.Controls.Add(this.LabelLiveState);
         headerBar.Controls.Add(labelTitle);
 
         this.PanelNav = new Panel
@@ -98,6 +114,18 @@ public class MainForm : Form
         this.Controls.Add(this.PanelNav);
         this.Controls.Add(headerBar);
 
+        this.Live.StateChanged += (s, state) => this.UpdateLiveStateIndicator(state);
+        this.Live.AlertChanged += (s, alert) => this.Toasts.ShowAlert(alert);
+        this.Live.TopologyChanged += (s, change) => this.Toasts.ShowMeshChange(change);
+        this.Toasts.DeviceRequested += (s, mac) =>
+        {
+            this.ShowPillar(2);
+            this.ViewPillar2?.FocusDevice(mac);
+        };
+
+        // started after the window is visible so the ui thread is never blocked
+        this.Shown += async (s, e) => await this.Live.StartAsync();
+
         this.FormClosing += (s, e) =>
         {
             // this if statement deactivates the current view so timers stop on application exit
@@ -105,6 +133,8 @@ public class MainForm : Form
             {
                 activatable.OnDeactivated();
             }
+
+            _ = this.Live.DisposeAsync();
         };
 
         this.ShowPillar(1);
@@ -125,7 +155,7 @@ public class MainForm : Form
             case 2:
                 if (this.ViewPillar2 == null)
                 {
-                    this.ViewPillar2 = new CommandStreamView(this.ApiClient);
+                    this.ViewPillar2 = new CommandStreamView(this.ApiClient, this.Live);
                 }
                 next = this.ViewPillar2;
                 break;
@@ -243,6 +273,32 @@ public class MainForm : Form
         };
 
         return button;
+
+    }
+
+    //------------------------------
+    // this helper method updates the header push indicator text and colour to match the current signalr state
+    private void UpdateLiveStateIndicator(LiveConnectionState state)
+    {
+
+        switch (state)
+        {
+            case LiveConnectionState.Connected:
+                this.LabelLiveState.Text = "● push connected";
+                this.LabelLiveState.ForeColor = Theme.Success;
+                break;
+
+            case LiveConnectionState.Connecting:
+            case LiveConnectionState.Reconnecting:
+                this.LabelLiveState.Text = "● connecting";
+                this.LabelLiveState.ForeColor = Theme.Warning;
+                break;
+
+            default:
+                this.LabelLiveState.Text = "● push offline, polling";
+                this.LabelLiveState.ForeColor = Theme.Danger;
+                break;
+        }
 
     }
 

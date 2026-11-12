@@ -26,6 +26,7 @@ public class CommandStreamView : UserControl, IActivatableView
     private static readonly Color RowOverride = Color.FromArgb(219, 234, 254);
 
     private readonly SmartXApiClient ApiClient;
+    private readonly LiveUpdatesClient Live;
     private readonly System.Windows.Forms.Timer PollingTimer;
     private readonly System.Windows.Forms.Timer SearchDebounceTimer;
     private readonly Panel OfflinePanel;
@@ -64,10 +65,11 @@ public class CommandStreamView : UserControl, IActivatableView
     #region Constructors
 
     // initialises a new instance of CommandStreamView configuring layout controls and polling timers
-    public CommandStreamView(SmartXApiClient apiClient)
+    public CommandStreamView(SmartXApiClient apiClient, LiveUpdatesClient live)
     {
 
         this.ApiClient = apiClient;
+        this.Live = live;
         this.ToolTipManager = new ToolTip();
         this.StatusToolTip = new ToolTip();
 
@@ -380,8 +382,17 @@ public class CommandStreamView : UserControl, IActivatableView
             }
         };
 
+        this.Live.AlertChanged += this.OnLiveAlertChanged;
+        this.Live.CommandsChanged += this.OnLiveCommandsChanged;
+        this.Live.SuggestionsChanged += this.OnLiveSuggestionsChanged;
+        this.Live.StateChanged += this.OnLiveStateChanged;
+
         this.Disposed += (s, e) =>
         {
+            this.Live.AlertChanged -= this.OnLiveAlertChanged;
+            this.Live.CommandsChanged -= this.OnLiveCommandsChanged;
+            this.Live.SuggestionsChanged -= this.OnLiveSuggestionsChanged;
+            this.Live.StateChanged -= this.OnLiveStateChanged;
             this.PollingTimer.Stop();
             this.SearchDebounceTimer.Stop();
             this.SearchLogTimer.Stop();
@@ -947,6 +958,67 @@ public class CommandStreamView : UserControl, IActivatableView
         {
             MessageBox.Show(this, message, caption, buttons, icon);
         }
+
+    }
+
+    //------------------------------
+    // this method filters the device list to the given mac address when a toast is clicked
+    public void FocusDevice(string macAddress)
+    {
+
+        this.TextSearch.Text = macAddress;
+
+    }
+
+    //------------------------------
+    // this helper method refreshes the view immediately when push announces a change
+    private void RequestPushRefresh()
+    {
+
+        if (this.IsActive)
+        {
+            _ = this.PollAsync();
+        }
+
+    }
+
+    //------------------------------
+    // this helper method handles a pushed alert change event
+    private void OnLiveAlertChanged(object? sender, LiveAlertDto alert)
+    {
+
+        this.RequestPushRefresh();
+
+    }
+
+    //------------------------------
+    // this helper method handles a pushed command or undo event
+    private void OnLiveCommandsChanged(object? sender, CommandsChangedDto change)
+    {
+
+        this.RequestPushRefresh();
+
+    }
+
+    //------------------------------
+    // this helper method renders pushed suggestion updates while the page is active
+    private void OnLiveSuggestionsChanged(object? sender, InsightsResponseDto insights)
+    {
+
+        if (this.IsActive)
+        {
+            this.Suggestions.Render(insights);
+        }
+
+    }
+
+    //------------------------------
+    // this helper method adjusts the polling interval based on whether signalr push is connected
+    private void OnLiveStateChanged(object? sender, LiveConnectionState state)
+    {
+
+        // push carries the urgent changes, polling becomes the slow safety net and speeds up again when push is lost
+        this.PollingTimer.Interval = state == LiveConnectionState.Connected ? 5000 : 1500;
 
     }
 
