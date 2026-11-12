@@ -8,5 +8,6 @@ public enum SensorCategory
     Environmental = 0,
     PowerConsumption = 1,
     Actuator = 2,
-    PerformanceMetric = 3
+    PerformanceMetric = 3,
+    NetworkRelay = 4
 }

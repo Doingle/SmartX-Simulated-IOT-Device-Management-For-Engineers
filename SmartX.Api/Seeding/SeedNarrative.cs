@@ -3,6 +3,7 @@ namespace SmartX.Api.Seeding;
 using SmartX.Api.Contracts;
 using SmartX.Api.Data.Entities;
 using SmartX.Core.Enums;
+using SmartX.Core.Mesh;
 
 /// <summary>
 /// helper class generating planned sensor telemetry dip/rise batches (as a narrative to show dashboard reveal ft) for ticks 0 to 89
@@ -25,6 +26,12 @@ public static class SeedNarrative
     public static readonly Guid SensorFulfillmentSuccess = Guid.Parse("00000000-0000-0000-0000-00000000000B");
     public static readonly Guid SensorCoolingFan3 = Guid.Parse("00000000-0000-0000-0000-00000000000C");
     public static readonly Guid SensorConveyorRelay = Guid.Parse("00000000-0000-0000-0000-00000000000D");
+    public static readonly Guid SensorRelayShippingDock = Guid.Parse("00000000-0000-0000-0000-00000000000E");
+    public static readonly Guid SensorRelayPackingEast = Guid.Parse("00000000-0000-0000-0000-00000000000F");
+    public static readonly Guid SensorRelayPackingWest = Guid.Parse("00000000-0000-0000-0000-000000000010");
+    public static readonly Guid SensorRelayReceivingDoor = Guid.Parse("00000000-0000-0000-0000-000000000011");
+    public static readonly Guid SensorRelayConveyorA = Guid.Parse("00000000-0000-0000-0000-000000000012");
+    public static readonly Guid SensorRelayConveyorB = Guid.Parse("00000000-0000-0000-0000-000000000013");
 
     #endregion
 
@@ -166,6 +173,14 @@ public static class SeedNarrative
         // this seed entry keeps the segment B conveyor relay closed so the motor stays powered
         list.Add(CreateBatch(SensorConveyorRelay, TelemetryValueKind.Bool, 1.0, timestampUtc));
 
+        // relay batteries come from a scripted profile, not the random generator, so the simulator's random sequence still matches
+        list.Add(CreateBatch(SensorRelayShippingDock, TelemetryValueKind.Float, RelayBatteryProfile.BatteryPercent(RelayBatteryProfile.ShippingDock, tick), timestampUtc));
+        list.Add(CreateBatch(SensorRelayPackingEast, TelemetryValueKind.Float, RelayBatteryProfile.BatteryPercent(RelayBatteryProfile.PackingEast, tick), timestampUtc));
+        list.Add(CreateBatch(SensorRelayPackingWest, TelemetryValueKind.Float, RelayBatteryProfile.BatteryPercent(RelayBatteryProfile.PackingWest, tick), timestampUtc));
+        list.Add(CreateBatch(SensorRelayReceivingDoor, TelemetryValueKind.Float, RelayBatteryProfile.BatteryPercent(RelayBatteryProfile.ReceivingDoor, tick), timestampUtc));
+        list.Add(CreateBatch(SensorRelayConveyorA, TelemetryValueKind.Float, RelayBatteryProfile.BatteryPercent(RelayBatteryProfile.ConveyorA, tick), timestampUtc));
+        list.Add(CreateBatch(SensorRelayConveyorB, TelemetryValueKind.Float, RelayBatteryProfile.BatteryPercent(RelayBatteryProfile.ConveyorB, tick), timestampUtc));
+
         return list;
 
     }
@@ -190,7 +205,13 @@ public static class SeedNarrative
             new SensorEntity { Id = SensorFulfillmentTime, MacAddress = "AA:BB:CC:00:00:0A", DisplayName = "Fulfillment Time - Dispatch Lane 1", Category = SensorCategory.PerformanceMetric, ValueKind = TelemetryValueKind.Float, Unit = "seconds", LocationNodeId = 10 },
             new SensorEntity { Id = SensorFulfillmentSuccess, MacAddress = "AA:BB:CC:00:00:0B", DisplayName = "Fulfillment Success - Dispatch Lane 1", Category = SensorCategory.PerformanceMetric, ValueKind = TelemetryValueKind.Bool, Unit = "pass/fail", LocationNodeId = 10 },
             new SensorEntity { Id = SensorCoolingFan3, MacAddress = "AA:BB:CC:00:00:0C", DisplayName = "Cooling Fan - Pack Station 3", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "on/off", LocationNodeId = 5 },
-            new SensorEntity { Id = SensorConveyorRelay, MacAddress = "AA:BB:CC:00:00:0D", DisplayName = "Conveyor Relay - Segment B", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "on/off", LocationNodeId = 8 }
+            new SensorEntity { Id = SensorConveyorRelay, MacAddress = "AA:BB:CC:00:00:0D", DisplayName = "Conveyor Relay - Segment B", Category = SensorCategory.Actuator, ValueKind = TelemetryValueKind.Bool, Unit = "on/off", LocationNodeId = 8 },
+            new SensorEntity { Id = SensorRelayShippingDock, MacAddress = RelayBatteryProfile.ShippingDock, DisplayName = "Relay - Shipping Dock", Category = SensorCategory.NetworkRelay, ValueKind = TelemetryValueKind.Float, Unit = "battery percent", LocationNodeId = 9 },
+            new SensorEntity { Id = SensorRelayPackingEast, MacAddress = RelayBatteryProfile.PackingEast, DisplayName = "Relay - Packing East", Category = SensorCategory.NetworkRelay, ValueKind = TelemetryValueKind.Float, Unit = "battery percent", LocationNodeId = 2 },
+            new SensorEntity { Id = SensorRelayPackingWest, MacAddress = RelayBatteryProfile.PackingWest, DisplayName = "Relay - Packing West", Category = SensorCategory.NetworkRelay, ValueKind = TelemetryValueKind.Float, Unit = "battery percent", LocationNodeId = 2 },
+            new SensorEntity { Id = SensorRelayReceivingDoor, MacAddress = RelayBatteryProfile.ReceivingDoor, DisplayName = "Relay - Receiving Door", Category = SensorCategory.NetworkRelay, ValueKind = TelemetryValueKind.Float, Unit = "battery percent", LocationNodeId = 6 },
+            new SensorEntity { Id = SensorRelayConveyorA, MacAddress = RelayBatteryProfile.ConveyorA, DisplayName = "Relay - Conveyor Segment A", Category = SensorCategory.NetworkRelay, ValueKind = TelemetryValueKind.Float, Unit = "battery percent", LocationNodeId = 7 },
+            new SensorEntity { Id = SensorRelayConveyorB, MacAddress = RelayBatteryProfile.ConveyorB, DisplayName = "Relay - Conveyor Segment B", Category = SensorCategory.NetworkRelay, ValueKind = TelemetryValueKind.Float, Unit = "battery percent", LocationNodeId = 8 }
         };
 
     }

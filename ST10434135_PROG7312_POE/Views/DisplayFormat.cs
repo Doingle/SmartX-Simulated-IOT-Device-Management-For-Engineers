@@ -75,6 +75,9 @@ public static class DisplayFormat
             case SensorCategory.PerformanceMetric:
                 return "Performance Metric";
 
+            case SensorCategory.NetworkRelay:
+                return "Network Relay";
+
             default:
                 return category.ToString();
         }
