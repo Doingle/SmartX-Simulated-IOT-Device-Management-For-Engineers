@@ -15,6 +15,15 @@ public sealed class TelemetryPacket<T> : ITelemetryPacket where T : struct
     public TelemetryValueKind Kind { get; }
     public T Value { get; }
 
+    // converts the typed value using the cached per-type delegate without boxing
+    public double NumericValue
+    {
+        get
+        {
+            return TelemetryValueConverter<T>.ToNumeric(this.Value);
+        }
+    }
+
     #endregion
 
     #region Constructors

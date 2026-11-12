@@ -18,7 +18,8 @@ public static class TelemetryPacketFactory
         switch (kind)
         {
             case TelemetryValueKind.Float:
-                return new TelemetryPacket<float>(sensorId, timestampUtc, kind, (float)rawValue);
+                // Float readings keep full precision; the value kind name stays Float for the API contract
+                return new TelemetryPacket<double>(sensorId, timestampUtc, kind, rawValue);
 
             case TelemetryValueKind.Int:
                 return new TelemetryPacket<int>(sensorId, timestampUtc, kind, (int)rawValue);
