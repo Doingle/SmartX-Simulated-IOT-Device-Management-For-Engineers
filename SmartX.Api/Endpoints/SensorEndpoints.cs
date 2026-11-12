@@ -7,6 +7,7 @@ using SmartX.Api.Data;
 using SmartX.Api.Data.Entities;
 using SmartX.Api.Services;
 using SmartX.Core.Devices;
+using SmartX.Core.Enums;
 using SmartX.Core.Validation;
 
 /// <summary>
@@ -99,41 +100,82 @@ public static class SensorEndpoints
         // POST /api/sensors
         group.MapPost("/", async (SensorRegistrationDto dto, SmartXDbContext dbContext, ILocationTreeService treeService, DeviceRegistry registry, CancellationToken ct) =>
         {
+            // this normalises the MAC first so every later check and the stored row use the same upper case form
+            string macAddress = DeviceRegistry.NormaliseMac(dto.MacAddress ?? string.Empty);
+            string displayName = (dto.DisplayName ?? string.Empty).Trim();
+            string unit = (dto.Unit ?? string.Empty).Trim();
+
             // this if statement validates the MAC address matches the format and if not returns a bad req
-            if (string.IsNullOrWhiteSpace(dto.MacAddress) || !MacRegex.IsMatch(dto.MacAddress))
+            if (string.IsNullOrWhiteSpace(macAddress) || !MacRegex.IsMatch(macAddress))
             {
-                return Results.BadRequest(new { error = "invalid MAC address format" });
+                return Results.BadRequest(new { error = "mac address must be in the format AA:BB:CC:DD:EE:FF", field = "macAddress" });
             }
 
-            // this if statement validates the display name is not empty and if so returns a bad req
-            if (string.IsNullOrWhiteSpace(dto.DisplayName))
+            // the registry and the database must agree on one spelling of a MAC, otherwise the registry would silently overwrite a device
+            if (registry.ContainsMac(macAddress) || await dbContext.Sensors.AnyAsync(s => s.MacAddress.ToUpper() == macAddress, ct))
             {
-                return Results.BadRequest(new { error = "display name cannot be empty" });
+                return Results.BadRequest(new { error = "this mac address is already registered", field = "macAddress" });
             }
 
-            // this if statement validates the MAC address is a non duplicate
-            bool macExists = await dbContext.Sensors.AnyAsync(s => s.MacAddress == dto.MacAddress, ct);
-            if (macExists)
+            // this if statement validates the display name length is between 3 and 60 characters
+            if (displayName.Length < 3 || displayName.Length > 60)
             {
-                return Results.BadRequest(new { error = "duplicate MAC address" });
+                return Results.BadRequest(new { error = "display name must be 3 to 60 characters", field = "displayName" });
+            }
+
+            // this if statement validates that no other sensor already uses this display name
+            bool nameExists = await dbContext.Sensors.AnyAsync(s => s.DisplayName.ToLower() == displayName.ToLower(), ct);
+            if (nameExists)
+            {
+                return Results.BadRequest(new { error = "another sensor already uses this display name", field = "displayName" });
+            }
+
+            // this if statement validates that unit is provided and at most 24 characters
+            if (string.IsNullOrWhiteSpace(unit) || unit.Length > 24)
+            {
+                return Results.BadRequest(new { error = "unit is required and must be at most 24 characters", field = "unit" });
+            }
+
+            // this if statement validates the sensor category enum value
+            if (!Enum.IsDefined(dto.Category))
+            {
+                return Results.BadRequest(new { error = "unknown sensor category", field = "category" });
+            }
+
+            // this if statement validates the value kind enum value
+            if (!Enum.IsDefined(dto.ValueKind))
+            {
+                return Results.BadRequest(new { error = "unknown value kind", field = "valueKind" });
+            }
+
+            // this if statement enforces Bool value kind for actuators
+            if (dto.Category == SensorCategory.Actuator && dto.ValueKind != TelemetryValueKind.Bool)
+            {
+                return Results.BadRequest(new { error = "actuators report on or off so the value kind must be Bool", field = "valueKind" });
+            }
+
+            // this if statement enforces Float value kind for network relays
+            if (dto.Category == SensorCategory.NetworkRelay && dto.ValueKind != TelemetryValueKind.Float)
+            {
+                return Results.BadRequest(new { error = "relays report a battery percentage so the value kind must be Float", field = "valueKind" });
             }
 
             // this if statement checks the location node exists and chains to a facility root, if not returns a bad req
             LocationNode? domainNode = await treeService.GetDomainLocationNodeAsync(dto.LocationNodeId, ct);
             if (domainNode == null || !LocationValidator.IsValidChainToRoot(domainNode))
             {
-                return Results.BadRequest(new { error = "location node does not chain to a valid facility root" });
+                return Results.BadRequest(new { error = "location node does not chain to a valid facility root", field = "locationNodeId" });
             }
 
             // creates a new sensor entity
             SensorEntity entity = new SensorEntity
             {
                 Id = Guid.NewGuid(),
-                MacAddress = dto.MacAddress,
-                DisplayName = dto.DisplayName,
+                MacAddress = macAddress,
+                DisplayName = displayName,
                 Category = dto.Category,
                 ValueKind = dto.ValueKind,
-                Unit = dto.Unit,
+                Unit = unit,
                 LocationNodeId = dto.LocationNodeId,
                 LastSeenUtc = null
             };
