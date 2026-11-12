@@ -122,7 +122,7 @@ public class SimulatorSettings
             if (parts.Length == 2 && int.TryParse(parts[0], out int tick))
             {
                 string action = parts[1].Trim().ToLowerInvariant();
-                if (action == "critical" || action == "burst" || action == "drop" || action == "humidity")
+                if (action == "critical" || action == "burst" || action == "drop" || action == "humidity" || action == "relay")
                 {
                     if (!target.TryGetValue(tick, out List<string>? list))
                     {

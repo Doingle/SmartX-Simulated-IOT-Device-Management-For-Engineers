@@ -161,6 +161,7 @@ The simulator window is a console application. Click inside the simulator consol
 | **B** | A burst of 300 standard packets followed by one critical spike | console: `burst sent 300 standard packets` and how many standard packets were still waiting; client: the CRITICAL row appears while standard rows are still arriving |
 | **D** | The Pack Station 3 power meter going offline (press again to restore) | console: `Station Power - Pack Station 3 is now offline` or online; client: the row turns red and appears once under the **Disconnected** filter |
 | **M** | The packing floor dock door opening, which lifts humidity out of its safe range | console: `dock door opened on the packing floor so humidity will climb for the next few minutes`; client: Humidity - Packing Floor turns amber, then clears after three normal readings |
+| **R** | First press: Relay: Packing East fails. Second press: it returns and Relay, Receiving Door fails. Third press: all relays restored. | Network Topology page: the route moves around Packing East; with Receiving Door down, the six Receiving devices turn isolated and then down |
 | **H** | Shows the key list | console: displays the simulator key command list |
 | **Q** | Stops the simulator | console: `stopping` and exits the simulator process |
 
@@ -172,6 +173,7 @@ The simulator runs a 90 tick loop (about three minutes) containing scripted ware
 * **Dock door humidity episode:** At tick 40, the packing floor dock door opens, causing humidity to climb for up to 10 ticks before the door closes and humidity normalises.
 * **Segment B conveyor motor power spike:** At ticks 60 to 61, conveyor motor power spikes to 1450 W, followed by power loss across ticks 62 to 66 (0 W), before returning to normal levels (820 to 880 W).
 * **Segment B gate valve dropout:** At tick 70, the gate valve drops to closed (0) for 10 ticks.
+* **Relay - Packing East:** Packing East drains below 25 percent from tick 47 and its battery is swapped at tick 75. While it is low it raises "relay battery low" and routing avoids it.
 
 **Command line arguments:**
 

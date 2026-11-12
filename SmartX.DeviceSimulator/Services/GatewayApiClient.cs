@@ -86,6 +86,18 @@ public class GatewayApiClient
 
     }
 
+    //------------------------------
+    // this method asks the gateway which devices lose their path when the given relays are down
+    // returns the MAC addresses that can no longer reach the gateway
+    public async Task<List<string>> GetCutOffDevicesAsync(IReadOnlyCollection<string> downRelays, CancellationToken ct)
+    {
+
+        string joined = Uri.EscapeDataString(string.Join(",", downRelays));
+        ReachabilityDto? dto = await this.Client.GetFromJsonAsync<ReachabilityDto>($"/api/topology/reachability?without={joined}", ct);
+        return dto?.UnreachableIds ?? new List<string>();
+
+    }
+
     #endregion
 }
 //------------------------------EOF------------------------------\\
