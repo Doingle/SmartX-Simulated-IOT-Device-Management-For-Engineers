@@ -380,6 +380,96 @@ public class SmartXApiClient
     }
 
     //------------------------------
+    // this method fetches the live mesh topology with the routing tree and reachability
+    // returns the TopologyDto
+    public async Task<TopologyDto> GetTopologyAsync(CancellationToken ct = default)
+    {
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync("/api/topology", reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            TopologyDto? result = await response.Content.ReadFromJsonAsync<TopologyDto>(cancellationToken: reqCt);
+            return result ?? new TopologyDto();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method tracks the route of one node by MAC address, sensor id or name
+    // returns the RouteDto or null when no node matches
+    public async Task<RouteDto?> GetRouteAsync(string nodeQuery, CancellationToken ct = default)
+    {
+
+        string escaped = Uri.EscapeDataString(nodeQuery.Trim());
+        try
+        {
+            return await ExecuteWithTimeoutAsync(async reqCt =>
+            {
+                HttpResponseMessage response = await Client.GetAsync($"/api/topology/route/{escaped}", reqCt);
+                await EnsureSuccessResponseAsync(response, reqCt);
+                return await response.Content.ReadFromJsonAsync<RouteDto>(cancellationToken: reqCt);
+            }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+        }
+        catch (SmartXApiException ex) when (ex.StatusCode == 404)
+        {
+            return null;
+        }
+
+    }
+
+    //------------------------------
+    // this method reads which nodes the gateway can reach, optionally with some nodes removed
+    // returns the ReachabilityDto
+    public async Task<ReachabilityDto> GetReachabilityAsync(IReadOnlyCollection<string>? without, CancellationToken ct = default)
+    {
+
+        string url = "/api/topology/reachability";
+        if (without != null && without.Count > 0)
+        {
+            url += "?without=" + Uri.EscapeDataString(string.Join(",", without));
+        }
+
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync(url, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            ReachabilityDto? result = await response.Content.ReadFromJsonAsync<ReachabilityDto>(cancellationToken: reqCt);
+            return result ?? new ReachabilityDto();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
+    // this method runs a time range query on the history tree for one sensor
+    // returns the HistoryDto
+    public async Task<HistoryDto> GetHistoryRangeAsync(Guid sensorId, DateTime? fromUtc, DateTime? toUtc, int take, CancellationToken ct = default)
+    {
+
+        List<string> queryParts = new List<string> { $"take={take}" };
+        if (fromUtc.HasValue)
+        {
+            string fromText = Uri.EscapeDataString(fromUtc.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
+            queryParts.Add($"from={fromText}");
+        }
+        if (toUtc.HasValue)
+        {
+            string toText = Uri.EscapeDataString(toUtc.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
+            queryParts.Add($"to={toText}");
+        }
+
+        string url = $"/api/telemetry/{sensorId}/range?{string.Join("&", queryParts)}";
+        return await ExecuteWithTimeoutAsync(async reqCt =>
+        {
+            HttpResponseMessage response = await Client.GetAsync(url, reqCt);
+            await EnsureSuccessResponseAsync(response, reqCt);
+            HistoryDto? result = await response.Content.ReadFromJsonAsync<HistoryDto>(cancellationToken: reqCt);
+            return result ?? new HistoryDto();
+        }, ApiSettings.DefaultTimeoutSeconds, false, ct);
+
+    }
+
+    //------------------------------
     // this helper method executes an HTTP action with a per-request cancellation timeout
     // returns the operation result task
     private static async Task<T> ExecuteWithTimeoutAsync<T>(Func<CancellationToken, Task<T>> action, int timeoutSeconds, bool isUpload, CancellationToken callerCt)
