@@ -530,6 +530,7 @@ public class SmartXApiClient
         }
 
         string errorMessage = $"HTTP {(int)response.StatusCode}: {response.ReasonPhrase}";
+        string? errorField = null;
         string? mediaType = response.Content.Headers.ContentType?.MediaType;
 
         if (mediaType != null && (mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) || mediaType.Equals("application/problem+json", StringComparison.OrdinalIgnoreCase)))
@@ -546,6 +547,11 @@ public class SmartXApiClient
                 {
                     errorMessage = errorElem.GetString() ?? errorMessage;
                 }
+
+                if (doc.RootElement.TryGetProperty("field", out JsonElement fieldElem) && fieldElem.ValueKind == JsonValueKind.String)
+                {
+                    errorField = fieldElem.GetString();
+                }
             }
             // this catch block retains fallback error message if json body parsing fails
             catch
@@ -554,7 +560,7 @@ public class SmartXApiClient
             }
         }
 
-        throw new SmartXApiException(errorMessage, (int)response.StatusCode);
+        throw new SmartXApiException(errorMessage, (int)response.StatusCode, errorField);
 
     }
 

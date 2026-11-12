@@ -14,6 +14,7 @@ public class SensorRegistrationView : UserControl
 
     private readonly SmartXApiClient ApiClient;
     private readonly Regex MacRegex = new Regex(@"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.Compiled);
+    private readonly HashSet<string> TouchedFields = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     private readonly TextBox TextMacAddress;
     private readonly Label LabelErrMac;
@@ -94,10 +95,10 @@ public class SensorRegistrationView : UserControl
         formGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
         formGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        this.TextMacAddress = new TextBox { Dock = DockStyle.Fill, Font = Theme.Body };
+        this.TextMacAddress = new TextBox { Dock = DockStyle.Fill, Font = Theme.Body, MaxLength = 17 };
         this.LabelErrMac = CreateErrorLabel();
 
-        this.TextDisplayName = new TextBox { Dock = DockStyle.Fill, Font = Theme.Body };
+        this.TextDisplayName = new TextBox { Dock = DockStyle.Fill, Font = Theme.Body, MaxLength = 60 };
         this.LabelErrName = CreateErrorLabel();
 
         this.ComboCategory = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Font = Theme.Body };
@@ -108,7 +109,7 @@ public class SensorRegistrationView : UserControl
         this.ComboValueKind.DataSource = Enum.GetValues(typeof(TelemetryValueKind));
         this.LabelErrValueKind = CreateErrorLabel();
 
-        this.TextUnit = new TextBox { Dock = DockStyle.Fill, Font = Theme.Body };
+        this.TextUnit = new TextBox { Dock = DockStyle.Fill, Font = Theme.Body, MaxLength = 24 };
         this.LabelErrUnit = CreateErrorLabel();
 
         this.LocationTree = new TreeView
@@ -141,17 +142,73 @@ public class SensorRegistrationView : UserControl
             TextAlign = ContentAlignment.MiddleLeft
         };
 
-        // Wire blur (Leave) and change events for validation
-        this.TextMacAddress.Leave += (s, e) => this.ValidateMacField();
-        this.TextMacAddress.TextChanged += (s, e) => { if (this.LabelErrMac.Visible) this.ValidateMacField(); };
+        // Wire blur (Leave) and live change events for validation
+        this.TextMacAddress.Leave += (s, e) =>
+        {
+            string normalised = NormaliseMacInput(this.TextMacAddress.Text);
+            if (!string.Equals(this.TextMacAddress.Text, normalised, StringComparison.Ordinal))
+            {
+                this.TextMacAddress.Text = normalised;
+            }
+            this.TouchedFields.Add("macAddress");
+            this.ValidateMacField();
+            this.UpdateRegisterButton();
+        };
+        this.TextMacAddress.TextChanged += (s, e) =>
+        {
+            this.TouchedFields.Add("macAddress");
+            this.ValidateMacField();
+            this.UpdateRegisterButton();
+        };
 
-        this.TextDisplayName.Leave += (s, e) => this.ValidateNameField();
-        this.TextDisplayName.TextChanged += (s, e) => { if (this.LabelErrName.Visible) this.ValidateNameField(); };
+        this.TextDisplayName.Leave += (s, e) =>
+        {
+            this.TouchedFields.Add("displayName");
+            this.ValidateNameField();
+            this.UpdateRegisterButton();
+        };
+        this.TextDisplayName.TextChanged += (s, e) =>
+        {
+            this.TouchedFields.Add("displayName");
+            this.ValidateNameField();
+            this.UpdateRegisterButton();
+        };
 
-        this.TextUnit.Leave += (s, e) => this.ValidateUnitField();
-        this.TextUnit.TextChanged += (s, e) => { if (this.LabelErrUnit.Visible) this.ValidateUnitField(); };
+        this.TextUnit.Leave += (s, e) =>
+        {
+            this.TouchedFields.Add("unit");
+            this.ValidateUnitField();
+            this.UpdateRegisterButton();
+        };
+        this.TextUnit.TextChanged += (s, e) =>
+        {
+            this.TouchedFields.Add("unit");
+            this.ValidateUnitField();
+            this.UpdateRegisterButton();
+        };
 
-        this.LocationTree.AfterSelect += (s, e) => this.ValidateLocationField();
+        this.ComboCategory.SelectedIndexChanged += (s, e) =>
+        {
+            this.ApplyCategoryValueKindRule();
+            this.ValidateValueKindField();
+            this.UpdateRegisterButton();
+        };
+        this.ComboValueKind.SelectedIndexChanged += (s, e) =>
+        {
+            this.TouchedFields.Add("valueKind");
+            this.ValidateValueKindField();
+            this.UpdateRegisterButton();
+        };
+
+        this.LocationTree.AfterSelect += (s, e) =>
+        {
+            this.TouchedFields.Add("locationNodeId");
+            this.ValidateLocationField();
+            this.UpdateRegisterButton();
+        };
+
+        this.ApplyCategoryValueKindRule();
+        this.UpdateRegisterButton();
 
         formGrid.Controls.Add(CreateFormLabel("MAC Address:"), 0, 0);
         formGrid.Controls.Add(this.TextMacAddress, 1, 0);
@@ -248,6 +305,7 @@ public class SensorRegistrationView : UserControl
 
             List<SensorDto> sensors = await this.ApiClient.GetSensorsAsync();
             this.PopulateSensorList(sensors);
+            this.UpdateRegisterButton();
         }
         catch (Exception ex)
         {
@@ -331,15 +389,112 @@ public class SensorRegistrationView : UserControl
     }
 
     //------------------------------
+    // this helper method accepts common MAC spellings and rewrites them as AA:BB:CC:DD:EE:FF
+    // returns the formatted MAC, or the original text when it is not twelve hex digits
+    private static string NormaliseMacInput(string text)
+    {
+
+        string stripped = (text ?? string.Empty)
+            .Replace(":", string.Empty)
+            .Replace("-", string.Empty)
+            .Replace(".", string.Empty)
+            .Replace(" ", string.Empty)
+            .Trim();
+
+        if (stripped.Length != 12)
+        {
+            return text ?? string.Empty;
+        }
+
+        for (int i = 0; i < stripped.Length; i++)
+        {
+            char ch = stripped[i];
+            bool isHex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+            if (!isHex)
+            {
+                return text ?? string.Empty;
+            }
+        }
+
+        string upper = stripped.ToUpperInvariant();
+        return $"{upper.Substring(0, 2)}:{upper.Substring(2, 2)}:{upper.Substring(4, 2)}:{upper.Substring(6, 2)}:{upper.Substring(8, 2)}:{upper.Substring(10, 2)}";
+
+    }
+
+    //------------------------------
+    // this method locks the value kind when the chosen category dictates what the device can report
+    private void ApplyCategoryValueKindRule()
+    {
+
+        if (this.ComboCategory.SelectedItem is not SensorCategory category)
+        {
+            return;
+        }
+
+        // the device type decides what it can report
+        if (category == SensorCategory.Actuator)
+        {
+            this.ComboValueKind.SelectedItem = TelemetryValueKind.Bool;
+            this.ComboValueKind.Enabled = false;
+        }
+        else if (category == SensorCategory.NetworkRelay)
+        {
+            this.ComboValueKind.SelectedItem = TelemetryValueKind.Float;
+            this.ComboValueKind.Enabled = false;
+        }
+        else
+        {
+            this.ComboValueKind.Enabled = true;
+        }
+
+    }
+
+    //------------------------------
+    // this method enables Register only when every field validator passes
+    private void UpdateRegisterButton()
+    {
+
+        bool v1 = this.ValidateMacField();
+        bool v2 = this.ValidateNameField();
+        bool v3 = this.ValidateUnitField();
+        bool v4 = this.ValidateValueKindField();
+        bool v5 = this.ValidateLocationField();
+        this.ButtonRegister.Enabled = v1 && v2 && v3 && v4 && v5;
+
+    }
+
+    //------------------------------
     // this method validates the MAC address field and sets its error label
     private bool ValidateMacField()
     {
 
-        string text = this.TextMacAddress.Text.Trim();
+        string text = NormaliseMacInput(this.TextMacAddress.Text.Trim());
+        string? error = null;
+
         if (string.IsNullOrWhiteSpace(text) || !this.MacRegex.IsMatch(text))
         {
-            this.LabelErrMac.Text = "mac address must be in the format AA:BB:CC:DD:EE:FF";
-            this.LabelErrMac.Visible = true;
+            error = "mac address must be in the format AA:BB:CC:DD:EE:FF";
+        }
+        else
+        {
+            for (int i = 0; i < this.ListSensors.Items.Count; i++)
+            {
+                if (this.ListSensors.Items[i].Tag is SensorDto existing
+                    && string.Equals(existing.MacAddress, text, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = $"already registered to {existing.DisplayName}";
+                    break;
+                }
+            }
+        }
+
+        if (error != null)
+        {
+            if (this.TouchedFields.Contains("macAddress"))
+            {
+                this.LabelErrMac.Text = error;
+                this.LabelErrMac.Visible = true;
+            }
             return false;
         }
 
@@ -349,14 +504,37 @@ public class SensorRegistrationView : UserControl
     }
 
     //------------------------------
-    //this method validates the display name field and sets its error label
+    // this method validates the display name field and sets its error label
     private bool ValidateNameField()
     {
 
-        if (string.IsNullOrWhiteSpace(this.TextDisplayName.Text.Trim()))
+        string text = this.TextDisplayName.Text.Trim();
+        string? error = null;
+
+        if (text.Length < 3 || text.Length > 60)
         {
-            this.LabelErrName.Text = "display name is required";
-            this.LabelErrName.Visible = true;
+            error = "display name must be 3 to 60 characters";
+        }
+        else
+        {
+            for (int i = 0; i < this.ListSensors.Items.Count; i++)
+            {
+                if (this.ListSensors.Items[i].Tag is SensorDto existing
+                    && string.Equals(existing.DisplayName, text, StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "another sensor already uses this name";
+                    break;
+                }
+            }
+        }
+
+        if (error != null)
+        {
+            if (this.TouchedFields.Contains("displayName"))
+            {
+                this.LabelErrName.Text = error;
+                this.LabelErrName.Visible = true;
+            }
             return false;
         }
 
@@ -370,14 +548,54 @@ public class SensorRegistrationView : UserControl
     private bool ValidateUnitField()
     {
 
-        if (string.IsNullOrWhiteSpace(this.TextUnit.Text.Trim()))
+        string text = this.TextUnit.Text.Trim();
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 24)
         {
-            this.LabelErrUnit.Text = "unit is required";
-            this.LabelErrUnit.Visible = true;
+            if (this.TouchedFields.Contains("unit"))
+            {
+                this.LabelErrUnit.Text = "unit is required and must be at most 24 characters";
+                this.LabelErrUnit.Visible = true;
+            }
             return false;
         }
 
         this.LabelErrUnit.Visible = false;
+        return true;
+
+    }
+
+    //------------------------------
+    // this method validates the selected value kind against the chosen sensor category
+    private bool ValidateValueKindField()
+    {
+
+        if (this.ComboCategory.SelectedItem is not SensorCategory category
+            || this.ComboValueKind.SelectedItem is not TelemetryValueKind valueKind)
+        {
+            return false;
+        }
+
+        string? error = null;
+        if (category == SensorCategory.Actuator && valueKind != TelemetryValueKind.Bool)
+        {
+            error = "actuators report on or off so the value kind must be Bool";
+        }
+        else if (category == SensorCategory.NetworkRelay && valueKind != TelemetryValueKind.Float)
+        {
+            error = "relays report a battery percentage so the value kind must be Float";
+        }
+
+        if (error != null)
+        {
+            if (this.TouchedFields.Contains("valueKind"))
+            {
+                this.LabelErrValueKind.Text = error;
+                this.LabelErrValueKind.Visible = true;
+            }
+            return false;
+        }
+
+        this.LabelErrValueKind.Visible = false;
         return true;
 
     }
@@ -389,8 +607,11 @@ public class SensorRegistrationView : UserControl
 
         if (this.LocationTree.SelectedNode == null || this.LocationTree.SelectedNode.Tag == null)
         {
-            this.LabelErrLocation.Text = "select a deployment location";
-            this.LabelErrLocation.Visible = true;
+            if (this.TouchedFields.Contains("locationNodeId"))
+            {
+                this.LabelErrLocation.Text = "select a deployment location";
+                this.LabelErrLocation.Visible = true;
+            }
             return false;
         }
 
@@ -408,13 +629,21 @@ public class SensorRegistrationView : UserControl
     private async void ButtonRegister_Click(object? sender, EventArgs e)
     {
 
+        this.TouchedFields.Add("macAddress");
+        this.TouchedFields.Add("displayName");
+        this.TouchedFields.Add("unit");
+        this.TouchedFields.Add("valueKind");
+        this.TouchedFields.Add("locationNodeId");
+
         bool v1 = this.ValidateMacField();
         bool v2 = this.ValidateNameField();
         bool v3 = this.ValidateUnitField();
-        bool v4 = this.ValidateLocationField();
+        bool v4 = this.ValidateValueKindField();
+        bool v5 = this.ValidateLocationField();
 
-        if (!v1 || !v2 || !v3 || !v4)
+        if (!v1 || !v2 || !v3 || !v4 || !v5)
         {
+            this.UpdateRegisterButton();
             return;
         }
 
@@ -422,7 +651,7 @@ public class SensorRegistrationView : UserControl
 
         SensorRegistrationDto dto = new SensorRegistrationDto
         {
-            MacAddress = this.TextMacAddress.Text.Trim(),
+            MacAddress = NormaliseMacInput(this.TextMacAddress.Text.Trim()),
             DisplayName = this.TextDisplayName.Text.Trim(),
             Category = (SensorCategory)this.ComboCategory.SelectedItem!,
             ValueKind = (TelemetryValueKind)this.ComboValueKind.SelectedItem!,
@@ -435,28 +664,56 @@ public class SensorRegistrationView : UserControl
             this.ButtonRegister.Enabled = false;
             await this.ApiClient.RegisterSensorAsync(dto);
 
+            this.TouchedFields.Clear();
             this.TextMacAddress.Text = string.Empty;
             this.TextDisplayName.Text = string.Empty;
             this.TextUnit.Text = string.Empty;
+            this.LabelErrMac.Visible = false;
+            this.LabelErrName.Visible = false;
+            this.LabelErrCategory.Visible = false;
+            this.LabelErrValueKind.Visible = false;
+            this.LabelErrUnit.Visible = false;
+            this.LabelErrLocation.Visible = false;
             this.LabelStatus.Text = string.Empty;
             await this.LoadDataAsync();
         }
         catch (SmartXApiException apiEx)
         {
-            string err = apiEx.Message.ToLowerInvariant();
-            if (err.Contains("mac"))
+            switch (apiEx.Field)
             {
-                this.LabelErrMac.Text = apiEx.Message;
-                this.LabelErrMac.Visible = true;
-            }
-            else if (err.Contains("location"))
-            {
-                this.LabelErrLocation.Text = apiEx.Message;
-                this.LabelErrLocation.Visible = true;
-            }
-            else
-            {
-                this.LabelStatus.Text = apiEx.Message;
+                case "macAddress":
+                    this.LabelErrMac.Text = apiEx.Message;
+                    this.LabelErrMac.Visible = true;
+                    break;
+
+                case "displayName":
+                    this.LabelErrName.Text = apiEx.Message;
+                    this.LabelErrName.Visible = true;
+                    break;
+
+                case "unit":
+                    this.LabelErrUnit.Text = apiEx.Message;
+                    this.LabelErrUnit.Visible = true;
+                    break;
+
+                case "valueKind":
+                    this.LabelErrValueKind.Text = apiEx.Message;
+                    this.LabelErrValueKind.Visible = true;
+                    break;
+
+                case "category":
+                    this.LabelErrCategory.Text = apiEx.Message;
+                    this.LabelErrCategory.Visible = true;
+                    break;
+
+                case "locationNodeId":
+                    this.LabelErrLocation.Text = apiEx.Message;
+                    this.LabelErrLocation.Visible = true;
+                    break;
+
+                default:
+                    this.LabelStatus.Text = apiEx.Message;
+                    break;
             }
         }
         catch (Exception ex)
@@ -465,7 +722,7 @@ public class SensorRegistrationView : UserControl
         }
         finally
         {
-            this.ButtonRegister.Enabled = true;
+            this.UpdateRegisterButton();
         }
 
     }
