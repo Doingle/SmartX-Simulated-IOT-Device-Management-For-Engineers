@@ -285,6 +285,19 @@ A node with an active Disconnected alert in the Part 2 HashSet is removed before
 
 The topology is cached. It is only then rebuilt when the set of down nodes, low battery relays or devices changes, so the page refreshes should theoretically cost nothing to very little.
 
+### Real Time Push (SignalR)
+
+Part 2 polled the API every 1.5 seconds. Part 3 adds a SignalR hub at `/hubs/live`. The API pushes:
+
+| Event | When |
+|---|---|
+| AlertChanged | the alert HashSet accepts or clears an alert |
+| CommandsChanged | an override command is issued or undone |
+| SuggestionsChanged | the suggested actions or insights change |
+| TopologyChanged | a mesh node goes down or comes back, or a reroute happens |
+
+The client shows a toast for each new disconnect, anomaly or mesh outage without stealing focus, and the Command Stream page refreshes the moment an event arrives. The header shows whether push is connected. Polling remains as a safety net: every 5 seconds while push is connected and every 1.5 seconds while it is not.
+
 ---
 
 ## How to Test Part 2
