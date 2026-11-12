@@ -298,6 +298,12 @@ Part 2 polled the API every 1.5 seconds. Part 3 adds a SignalR hub at `/hubs/liv
 
 The client shows a toast for each new disconnect, anomaly or mesh outage without stealing focus, and the Command Stream page refreshes the moment an event arrives. The header shows whether push is connected. Polling remains as a safety net: every 5 seconds while push is connected and every 1.5 seconds while it is not.
 
+### Network Topology Page
+
+**Track a route.** Type a MAC address (for example `AA:BB:CC:00:00:08`), a sensor id or part of a name into the Route Tracker, or click a node on the canvas. The tracker lists every hop to the gateway with its distance, link quality and energy, and draws the route in amber. When Dijkstra's shortest path differs from the routing tree route, it is drawn dashed in violet and the energy difference is explained.
+
+**Query history.** Pick a sensor, choose a from and to time (or a preset) and press Query. The readings come from the sensor's AVL tree on the API. The statistics line shows how many readings came back and how many tree nodes were visited to find them, which is the logarithmic saving in action: a one hour window in a history of thousands of readings visits only a few dozen nodes.
+
 ---
 
 ## How to Test Part 2
