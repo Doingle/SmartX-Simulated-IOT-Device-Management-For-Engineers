@@ -24,7 +24,7 @@ public class MainForm : Form
     private readonly Button ButtonPillar3;
     private LandingView? ViewPillar1;
     private CommandStreamView? ViewPillar2;
-    private NetworkTopologyPlaceholderView? ViewPillar3;
+    private NetworkTopologyView? ViewPillar3;
     private UserControl? CurrentView;
 
     #endregion
@@ -163,7 +163,7 @@ public class MainForm : Form
             case 3:
                 if (this.ViewPillar3 == null)
                 {
-                    this.ViewPillar3 = new NetworkTopologyPlaceholderView();
+                    this.ViewPillar3 = new NetworkTopologyView(this.ApiClient, this.Live);
                 }
                 next = this.ViewPillar3;
                 break;
