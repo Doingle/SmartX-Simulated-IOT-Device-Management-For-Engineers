@@ -275,6 +275,14 @@ Kruskal's algorithm (sorting the links and joining pieces with a disjoint set) b
 | Kruskal with disjoint set | cross check of the tree total | O(E log E) |
 | Dijkstra with indexed heap | cheapest single route | O(E log V) |
 
+### Warehouse East Mesh
+
+The mesh has 20 vertices: the gateway in the shipping office, the 13 warehouse devices and six ESP NOW relays. Each node sits at a position on a 120 by 60 metre floor plan, and two nodes are linked when they are within 30 metres. Link quality is lower between zones because shelving can block signal. The Receiving Door relay is the one bridge between recieving and the rest of the warehouse, so the articulation point search flags it as the single point of failure.
+
+A node with an active Disconnected alert in the Part 2 HashSet is removed before routing runs. Breadth first search from the gateway then shows which nodes are still reachable. A node that is up but unreachable is shown as isolated, together with the down node that is blocking it.
+
+The topology is cached. It is only then rebuilt when the set of down nodes, low battery relays or devices changes, so the page refreshes should theoretically cost nothing to very little.
+
 ---
 
 ## How to Test Part 2
